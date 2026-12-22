@@ -17,7 +17,7 @@ waits for its user. It is not published and not yet accepted by the owner;
 | Packager | `build/Package-AttnCandidate-20261222.ps1` |
 | Runtime | `%LOCALAPPDATA%\Programs\WT-Layout-Fix-1.25.3551.0-lf-attn3\terminal-1.25.3551.0` |
 | Shortcut | Desktop **Terminal LF Attn 1.25** |
-| Settings | the live `lf-menu3` JSON of this date, SHA-256 `0135833253063395aab9fb55c36bde2360bd83da08a450f6b84afa7715583cc4`; the repository snapshot is refreshed to it |
+| Settings | the live `lf-menu3` JSON of this date, SHA-256 `f062c8553c51532161ccbce8c0ef0400ec13efeeb0deae18936a9255413abfbf`; the repository snapshot is refreshed to it. The menu entry of the unregistered `Ubuntu-Old` is removed; its profile stays, because the Ctrl+Shift+digit chords count profiles |
 
 ## What changed
 
