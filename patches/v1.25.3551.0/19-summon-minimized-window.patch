@@ -1,0 +1,26 @@
+diff --git a/src/cascadia/WindowsTerminal/IslandWindow.cpp b/src/cascadia/WindowsTerminal/IslandWindow.cpp
+index 9e2658fb75fb93dac0ca00be05495fb700effd60..b189c54eccdaf9ade4a26658818d012c375d16b5 100644
+--- a/src/cascadia/WindowsTerminal/IslandWindow.cpp
++++ b/src/cascadia/WindowsTerminal/IslandWindow.cpp
+@@ -1433,7 +1433,8 @@ void IslandWindow::_globalActivateWindow(const uint32_t dropdownDuration,
+     // If the window is minimized, then restore it. We don't want to do this
+     // always though, because if you SW_RESTORE a maximized window, it will
+     // restore-down the window.
+-    if (IsIconic(_window.get()))
++    const auto minimized = IsIconic(_window.get()) != FALSE;
++    if (minimized)
+     {
+         if (dropdownDuration > 0)
+         {
+@@ -1455,7 +1456,10 @@ void IslandWindow::_globalActivateWindow(const uint32_t dropdownDuration,
+             _moveToMonitor(oldForegroundWindow, toMonitor);
+         }
+     }
+-    else
++
++    // SW_RESTORE can bring a minimized window back without making it the
++    // foreground window. It then needs the same steps as a covered window.
++    if (!minimized || (dropdownDuration == 0 && GetForegroundWindow() != _window.get()))
+     {
+         // Try first to send a message to the current foreground window. If it's not responding, it may
+         // be waiting on us to finish launching. Passing SMTO_NOTIMEOUTIFNOTHUNG means that we get the same

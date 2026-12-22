@@ -39,6 +39,17 @@
                 "profile": "{caa37a69-2b95-4277-8f08-1064a3fef5a2}"
             },
             "id": "User.OpenExplorerHere"
+        },
+        {
+            "command":
+            {
+                "action": "globalSummon",
+                "desktop": "any",
+                "monitor": "any",
+                "toggleVisibility": false,
+                "waitingPane": true
+            },
+            "id": "User.ShowWaitingPane"
         }
     ],
     "copyFormatting": "none",
@@ -96,6 +107,10 @@
         {
             "id": "User.OpenExplorerHere",
             "keys": "alt+0"
+        },
+        {
+            "id": "User.ShowWaitingPane",
+            "keys": "ctrl+alt+j"
         }
     ],
     "launchMode": "maximized",

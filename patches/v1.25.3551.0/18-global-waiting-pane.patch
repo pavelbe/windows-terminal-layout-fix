@@ -1,0 +1,437 @@
+diff --git a/src/cascadia/TerminalApp/AppActionHandlers.cpp b/src/cascadia/TerminalApp/AppActionHandlers.cpp
+index b90a2a9..6d8eed3 100755
+--- a/src/cascadia/TerminalApp/AppActionHandlers.cpp
++++ b/src/cascadia/TerminalApp/AppActionHandlers.cpp
+@@ -1210,28 +1210,75 @@ namespace winrt::TerminalApp::implementation
+         // Handled also when nothing waits, so the chord never reaches the application.
+         args.Handled(true);
+ 
++        // First the panes after the active one, then those before it: repeated
++        // presses visit them all.
++        if (!FocusWaitingPane(false, true))
++        {
++            FocusWaitingPane(true, false);
++        }
++    }
++
++    // Method Description:
++    // - Finds the first tab with a pane that waits for its user.
++    // Arguments:
++    // - beforeActive: look at the panes before the active pane of this window,
++    //   in its tab and in the tabs to the left
++    // - afterActive: look at the panes after it, also in the tabs to the right.
++    //   With both, the active pane is looked at too.
++    // Return Value:
++    // - the index of the tab, or nullopt if none waits
++    std::optional<uint32_t> TerminalPage::_FindWaitingTab(const bool beforeActive, const bool afterActive) const
++    {
+         const auto tabCount = _tabs.Size();
+         const auto current = _GetFocusedTabIndex();
+         if (!current || *current >= tabCount)
+         {
+-            return;
++            return std::nullopt;
+         }
+ 
+-        // First the panes after the active one, then the following tabs, and
+-        // the panes before the active one last: repeated presses visit them all.
+-        for (uint32_t i = 0; i <= tabCount; ++i)
++        const auto end = afterActive ? tabCount : *current + 1;
++        for (auto index = beforeActive ? 0u : *current; index < end; ++index)
+         {
+-            const auto index = (*current + i) % tabCount;
++            const auto other = index != *current;
+             const auto tabImpl{ _GetTabImpl(_tabs.GetAt(index)) };
+-            if (tabImpl && tabImpl->FocusWaitingPane(i > 0, i < tabCount))
++            if (tabImpl && tabImpl->HasWaitingPane(other || beforeActive, other || afterActive))
+             {
+-                if (index != *current)
+-                {
+-                    _SelectTab(index);
+-                }
+-                return;
++                return index;
+             }
+         }
++        return std::nullopt;
++    }
++
++    bool TerminalPage::HasWaitingPane(const bool beforeActive, const bool afterActive) const
++    {
++        return _FindWaitingTab(beforeActive, afterActive).has_value();
++    }
++
++    bool TerminalPage::IsActivePaneWaiting() const
++    {
++        const auto tabImpl{ _GetFocusedTabImpl() };
++        return tabImpl && tabImpl->IsActivePaneWaiting();
++    }
++
++    // Method Description:
++    // - Selects the tab and the pane that _FindWaitingTab finds.
++    // Return Value:
++    // - true if such a pane was found
++    bool TerminalPage::FocusWaitingPane(const bool beforeActive, const bool afterActive)
++    {
++        const auto index = _FindWaitingTab(beforeActive, afterActive);
++        if (!index)
++        {
++            return false;
++        }
++
++        const auto other = index != _GetFocusedTabIndex();
++        _GetTabImpl(_tabs.GetAt(*index))->FocusWaitingPane(other || beforeActive, other || afterActive);
++        if (other)
++        {
++            _SelectTab(*index);
++        }
++        return true;
+     }
+ 
+     void TerminalPage::_HandleOpenSystemMenu(const IInspectable& /*sender*/,
+diff --git a/src/cascadia/TerminalApp/Tab.cpp b/src/cascadia/TerminalApp/Tab.cpp
+index afed9a1..f7d7a4e 100755
+--- a/src/cascadia/TerminalApp/Tab.cpp
++++ b/src/cascadia/TerminalApp/Tab.cpp
+@@ -1127,24 +1127,21 @@ namespace winrt::TerminalApp::implementation
+     }
+ 
+     // Method Description:
+-    // - Makes the first pane that waits for its user the active pane of this tab.
+-    //   A zoomed tab stays zoomed, on the new pane.
++    // - Finds the first pane of this tab that waits for its user.
+     // Arguments:
+     // - beforeActive: look at the panes before the active one
+     // - afterActive: look at the panes after the active one. With both, the
+     //   active pane is looked at too.
+     // Return Value:
+-    // - true if such a pane was found
+-    bool Tab::FocusWaitingPane(const bool beforeActive, const bool afterActive)
++    // - the pane, or null if none waits
++    std::shared_ptr<Pane> Tab::_FindWaitingPane(const bool beforeActive, const bool afterActive) const
+     {
+-        ASSERT_UI_THREAD();
+-
++        std::shared_ptr<Pane> target;
+         if (_rootPane == nullptr)
+         {
+-            return false;
++            return target;
+         }
+ 
+-        std::shared_ptr<Pane> target;
+         auto pastActive = false;
+         _rootPane->WalkTree([&](const auto& pane) {
+             const auto isActive = pane == _activePane;
+@@ -1157,7 +1154,35 @@ namespace winrt::TerminalApp::implementation
+             }
+             return false;
+         });
++        return target;
++    }
++
++    bool Tab::HasWaitingPane(const bool beforeActive, const bool afterActive) const
++    {
++        ASSERT_UI_THREAD();
++
++        return _FindWaitingPane(beforeActive, afterActive) != nullptr;
++    }
++
++    bool Tab::IsActivePaneWaiting() const
++    {
++        ASSERT_UI_THREAD();
++
++        return _activePane && _activePane->IsWaitingForUser();
++    }
++
++    // Method Description:
++    // - Makes the first pane that waits for its user the active pane of this tab.
++    //   A zoomed tab stays zoomed, on the new pane.
++    // Arguments:
++    // - beforeActive, afterActive: see _FindWaitingPane
++    // Return Value:
++    // - true if such a pane was found
++    bool Tab::FocusWaitingPane(const bool beforeActive, const bool afterActive)
++    {
++        ASSERT_UI_THREAD();
+ 
++        const auto target = _FindWaitingPane(beforeActive, afterActive);
+         if (!target)
+         {
+             return false;
+diff --git a/src/cascadia/TerminalApp/Tab.h b/src/cascadia/TerminalApp/Tab.h
+index 4d63054..e56b17f 100755
+--- a/src/cascadia/TerminalApp/Tab.h
++++ b/src/cascadia/TerminalApp/Tab.h
+@@ -57,6 +57,8 @@ namespace winrt::TerminalApp::implementation
+         bool NavigateFocus(const winrt::Microsoft::Terminal::Settings::Model::FocusDirection& direction);
+         bool SwapPane(const winrt::Microsoft::Terminal::Settings::Model::FocusDirection& direction);
+         bool FocusPane(const uint32_t id);
++        bool HasWaitingPane(const bool beforeActive, const bool afterActive) const;
++        bool IsActivePaneWaiting() const;
+         bool FocusWaitingPane(const bool beforeActive, const bool afterActive);
+ 
+         void UpdateSettings(const winrt::Microsoft::Terminal::Settings::Model::CascadiaSettings& settings);
+@@ -220,6 +222,7 @@ namespace winrt::TerminalApp::implementation
+         bool _attentionSeen{ false };
+         void _AttentionTimerTick(const Windows::Foundation::IInspectable& sender, const Windows::Foundation::IInspectable& e);
+         void _UpdateAttention();
++        std::shared_ptr<Pane> _FindWaitingPane(const bool beforeActive, const bool afterActive) const;
+         void _SetAttentionLit(const bool lit);
+ 
+         // Owner patch: the progress ring stays visible on a tab of any color.
+diff --git a/src/cascadia/TerminalApp/TerminalPage.h b/src/cascadia/TerminalApp/TerminalPage.h
+index 94e2fbb..efbbb6d 100755
+--- a/src/cascadia/TerminalApp/TerminalPage.h
++++ b/src/cascadia/TerminalApp/TerminalPage.h
+@@ -148,6 +148,9 @@ namespace winrt::TerminalApp::implementation
+         winrt::TerminalApp::TaskbarState TaskbarState() const;
+ 
+         void IdentifyWindow();
++        bool HasWaitingPane(const bool beforeActive, const bool afterActive) const;
++        bool IsActivePaneWaiting() const;
++        bool FocusWaitingPane(const bool beforeActive, const bool afterActive);
+         void ActionSaved(winrt::hstring input, winrt::hstring name, winrt::hstring keyChord);
+         void ActionSaveFailed(winrt::hstring message);
+         void ShowTerminalWorkingDirectory();
+@@ -362,6 +365,7 @@ namespace winrt::TerminalApp::implementation
+ 
+         void _SelectNextTab(const bool bMoveRight, const Windows::Foundation::IReference<Microsoft::Terminal::Settings::Model::TabSwitcherMode>& customTabSwitcherMode);
+         bool _SelectTab(uint32_t tabIndex);
++        std::optional<uint32_t> _FindWaitingTab(const bool beforeActive, const bool afterActive) const;
+         bool _MoveFocus(const Microsoft::Terminal::Settings::Model::FocusDirection& direction);
+         bool _SwapPane(const Microsoft::Terminal::Settings::Model::FocusDirection& direction);
+         bool _MovePane(const Microsoft::Terminal::Settings::Model::MovePaneArgs args);
+diff --git a/src/cascadia/TerminalApp/TerminalWindow.cpp b/src/cascadia/TerminalApp/TerminalWindow.cpp
+index f255a59..376b233 100755
+--- a/src/cascadia/TerminalApp/TerminalWindow.cpp
++++ b/src/cascadia/TerminalApp/TerminalWindow.cpp
+@@ -1161,6 +1161,21 @@ namespace winrt::TerminalApp::implementation
+         }
+     }
+ 
++    bool TerminalWindow::HasWaitingPane(const bool beforeActive, const bool afterActive) const
++    {
++        return _root && _root->HasWaitingPane(beforeActive, afterActive);
++    }
++
++    bool TerminalWindow::IsActivePaneWaiting() const
++    {
++        return _root && _root->IsActivePaneWaiting();
++    }
++
++    bool TerminalWindow::FocusWaitingPane(const bool beforeActive, const bool afterActive)
++    {
++        return _root && _root->FocusWaitingPane(beforeActive, afterActive);
++    }
++
+     void TerminalWindow::WindowName(const winrt::hstring& name)
+     {
+         const auto oldIsQuakeMode = _WindowProperties->IsQuakeWindow();
+diff --git a/src/cascadia/TerminalApp/TerminalWindow.h b/src/cascadia/TerminalApp/TerminalWindow.h
+index a9a2e36..69d0b6f 100755
+--- a/src/cascadia/TerminalApp/TerminalWindow.h
++++ b/src/cascadia/TerminalApp/TerminalWindow.h
+@@ -93,6 +93,9 @@ namespace winrt::TerminalApp::implementation
+         bool ShowTabsFullscreen() const;
+         bool AutoHideWindow();
+         void IdentifyWindow();
++        bool HasWaitingPane(const bool beforeActive, const bool afterActive) const;
++        bool IsActivePaneWaiting() const;
++        bool FocusWaitingPane(const bool beforeActive, const bool afterActive);
+ 
+         std::optional<uint32_t> LoadPersistedLayoutIdx() const;
+         winrt::Microsoft::Terminal::Settings::Model::WindowLayout LoadPersistedLayout();
+diff --git a/src/cascadia/TerminalApp/TerminalWindow.idl b/src/cascadia/TerminalApp/TerminalWindow.idl
+index b066bf6..318099e 100755
+--- a/src/cascadia/TerminalApp/TerminalWindow.idl
++++ b/src/cascadia/TerminalApp/TerminalWindow.idl
+@@ -75,6 +75,9 @@ namespace TerminalApp
+         Boolean ShowTabsFullscreen { get; };
+ 
+         void IdentifyWindow();
++        Boolean HasWaitingPane(Boolean beforeActive, Boolean afterActive);
++        Boolean IsActivePaneWaiting();
++        Boolean FocusWaitingPane(Boolean beforeActive, Boolean afterActive);
+         void SetPersistedLayoutIdx(UInt32 idx);
+         void RequestExitFullscreen();
+ 
+diff --git a/src/cascadia/TerminalSettingsModel/ActionArgs.cpp b/src/cascadia/TerminalSettingsModel/ActionArgs.cpp
+index 60e9178..2c81230 100755
+--- a/src/cascadia/TerminalSettingsModel/ActionArgs.cpp
++++ b/src/cascadia/TerminalSettingsModel/ActionArgs.cpp
+@@ -825,6 +825,12 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
+             return RS_switchable_(L"QuakeModeCommandKey");
+         }
+ 
++        if (WaitingPane())
++        {
++            // "Show the pane that waits for you"
++            return RS_switchable_(L"SummonWaitingPaneCommandKey");
++        }
++
+         std::wstring str{ RS_switchable_(L"GlobalSummonCommandKey") };
+ 
+         // "Summon the Terminal window"
+diff --git a/src/cascadia/TerminalSettingsModel/ActionArgs.h b/src/cascadia/TerminalSettingsModel/ActionArgs.h
+index 45ba2cb..c3c5cfe 100755
+--- a/src/cascadia/TerminalSettingsModel/ActionArgs.h
++++ b/src/cascadia/TerminalSettingsModel/ActionArgs.h
+@@ -256,7 +256,8 @@ protected:                                                                  \
+     X(Model::DesktopBehavior, Desktop, "desktop", false, ArgTypeHint::None, Model::DesktopBehavior::ToCurrent) \
+     X(Model::MonitorBehavior, Monitor, "monitor", false, ArgTypeHint::None, Model::MonitorBehavior::ToMouse)   \
+     X(bool, ToggleVisibility, "toggleVisibility", false, ArgTypeHint::None, true)                              \
+-    X(uint32_t, DropdownDuration, "dropdownDuration", false, ArgTypeHint::None, 0)
++    X(uint32_t, DropdownDuration, "dropdownDuration", false, ArgTypeHint::None, 0)                             \
++    X(bool, WaitingPane, "waitingPane", false, ArgTypeHint::None, false)
+ 
+ ////////////////////////////////////////////////////////////////////////////////
+ #define FOCUS_PANE_ARGS(X) \
+diff --git a/src/cascadia/TerminalSettingsModel/ActionArgs.idl b/src/cascadia/TerminalSettingsModel/ActionArgs.idl
+index 67c241e..8b95d9a 100755
+--- a/src/cascadia/TerminalSettingsModel/ActionArgs.idl
++++ b/src/cascadia/TerminalSettingsModel/ActionArgs.idl
+@@ -432,6 +432,7 @@ namespace Microsoft.Terminal.Settings.Model
+         MonitorBehavior Monitor { get; };
+         Boolean ToggleVisibility { get; };
+         UInt32 DropdownDuration { get; };
++        Boolean WaitingPane { get; };
+     };
+ 
+     [default_interface] runtimeclass FocusPaneArgs : IActionArgs, IActionArgsDescriptorAccess
+diff --git a/src/cascadia/TerminalSettingsModel/Resources/en-US/Resources.resw b/src/cascadia/TerminalSettingsModel/Resources/en-US/Resources.resw
+index d739f87..6ab1b2a 100755
+--- a/src/cascadia/TerminalSettingsModel/Resources/en-US/Resources.resw
++++ b/src/cascadia/TerminalSettingsModel/Resources/en-US/Resources.resw
+@@ -730,6 +730,9 @@
+   <data name="NextWaitingPaneCommandKey" xml:space="preserve">
+     <value>Go to the next pane that waits for you</value>
+   </data>
++  <data name="SummonWaitingPaneCommandKey" xml:space="preserve">
++    <value>Show the pane that waits for you, from any application</value>
++  </data>
+   <data name="OpenAboutCommandKey" xml:space="preserve">
+     <value>Open about dialog</value>
+     <comment>This will open the "about" dialog, to display version info and other documentation</comment>
+diff --git a/src/cascadia/TerminalSettingsModel/Resources/ru-RU/Resources.resw b/src/cascadia/TerminalSettingsModel/Resources/ru-RU/Resources.resw
+index 9c19211..9940ef9 100755
+--- a/src/cascadia/TerminalSettingsModel/Resources/ru-RU/Resources.resw
++++ b/src/cascadia/TerminalSettingsModel/Resources/ru-RU/Resources.resw
+@@ -730,6 +730,9 @@
+   <data name="NextWaitingPaneCommandKey" xml:space="preserve">
+     <value>Перейти к следующей панели, которая ждёт вас</value>
+   </data>
++  <data name="SummonWaitingPaneCommandKey" xml:space="preserve">
++    <value>Показать панель, которая ждёт вас, из любой программы</value>
++  </data>
+   <data name="OpenAboutCommandKey" xml:space="preserve">
+     <value>Открыть диалоговое окно "О программе"</value>
+     <comment>This will open the "about" dialog, to display version info and other documentation</comment>
+diff --git a/src/cascadia/WindowsTerminal/WindowEmperor.cpp b/src/cascadia/WindowsTerminal/WindowEmperor.cpp
+index 522af20..1945ae6 100755
+--- a/src/cascadia/WindowsTerminal/WindowEmperor.cpp
++++ b/src/cascadia/WindowsTerminal/WindowEmperor.cpp
+@@ -763,6 +763,82 @@ bool WindowEmperor::_summonWindow(const SummonWindowSelectionArgs& args) const
+     return true;
+ }
+ 
++// Method Description:
++// - Summons the window with the next pane that waits for its user and makes that
++//   pane active. The search starts at the active pane of the window in front, or
++//   of the last used one, and goes through all windows: repeated calls visit
++//   every waiting pane. If none waits, this only summons that window.
++// Arguments:
++// - behavior: how to summon the window. Its visibility is toggled only when
++//   there is no pane to go to.
++// Return Value:
++// - false if there is no window
++bool WindowEmperor::_summonWaitingPane(const winrt::TerminalApp::SummonWindowBehavior& behavior) const
++{
++    _assertIsMainThread();
++
++    const auto foreground = GetForegroundWindow();
++    const auto front = std::find_if(_windows.begin(), _windows.end(), [&](const auto& w) {
++        return w->GetWindow()->GetHandle() == foreground;
++    });
++    const auto isInFront = front != _windows.end();
++    const auto start = isInFront ? front->get() : _mostRecentWindow();
++    if (!start)
++    {
++        return false;
++    }
++
++    auto window = start;
++    auto beforeActive = false;
++    auto afterActive = false;
++
++    // Behind other applications, the active pane is not seen yet: if it waits,
++    // it is the one to show.
++    const auto showActive = !isInFront && start->Logic().IsActivePaneWaiting();
++    if (!showActive)
++    {
++        if (start->Logic().HasWaitingPane(false, true))
++        {
++            afterActive = true;
++        }
++        else
++        {
++            const auto count = _windows.size();
++            const auto first = gsl::narrow_cast<size_t>(std::find_if(_windows.begin(), _windows.end(), [&](const auto& w) { return w.get() == start; }) - _windows.begin());
++            for (size_t i = 1; i < count; ++i)
++            {
++                const auto other = til::at(_windows, (first + i) % count).get();
++                if (other->Logic().HasWaitingPane(true, true))
++                {
++                    window = other;
++                    beforeActive = true;
++                    afterActive = true;
++                    break;
++                }
++            }
++            if (window == start)
++            {
++                beforeActive = start->Logic().HasWaitingPane(true, false);
++            }
++        }
++    }
++
++    const auto goToPane = beforeActive || afterActive;
++    if (goToPane || showActive)
++    {
++        behavior.ToggleVisibility(false);
++    }
++
++    // The window first, as for a commandline: its activation restores the focus
++    // of the old pane.
++    window->HandleSummon(behavior);
++    if (goToPane)
++    {
++        window->Logic().FocusWaitingPane(beforeActive, afterActive);
++    }
++    return true;
++}
++
+ void WindowEmperor::_summonAllWindows() const
+ {
+     _assertIsMainThread();
+@@ -1339,7 +1415,7 @@ void WindowEmperor::_hotkeyPressed(const long hotkeyIndex)
+         break;
+     }
+ 
+-    if (_summonWindow(args))
++    if (summonArgs.WaitingPane() ? _summonWaitingPane(args.SummonBehavior) : _summonWindow(args))
+     {
+         return;
+     }
+diff --git a/src/cascadia/WindowsTerminal/WindowEmperor.h b/src/cascadia/WindowsTerminal/WindowEmperor.h
+index 61c1dc3..ea84b72 100755
+--- a/src/cascadia/WindowsTerminal/WindowEmperor.h
++++ b/src/cascadia/WindowsTerminal/WindowEmperor.h
+@@ -50,6 +50,7 @@ private:
+ 
+     AppHost* _mostRecentWindow() const noexcept;
+     bool _summonWindow(const SummonWindowSelectionArgs& args) const;
++    bool _summonWaitingPane(const winrt::TerminalApp::SummonWindowBehavior& behavior) const;
+     void _summonAllWindows() const;
+     void _dispatchSpecialKey(const MSG& msg) const;
+     void _dispatchCommandline(winrt::TerminalApp::CommandlineArgs args);

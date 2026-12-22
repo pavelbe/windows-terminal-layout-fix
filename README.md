@@ -52,9 +52,10 @@ settings drift is checked by `build/Test-RuntimeState.sh`. The published
 `layout-fix.3` record and its remaining checks are in
 [docs/release-layout-fix.3.md](docs/release-layout-fix.3.md).
 
-**Attention candidate (2026-12-22, awaiting owner acceptance):** `lf-attn3` on
-`v1.25.3551.0` makes a tab that waits for its user blink, frames the waiting pane
-and adds Ctrl+Shift+J to go to it ([record](docs/attn-candidate-20261222.md)).
+**Attention candidate (2026-12-23, awaiting owner acceptance):** `lf-attn5` on
+`v1.25.3551.0` makes a tab that waits for its user blink, frames the waiting pane,
+adds Ctrl+Shift+J to go to it and Ctrl+Alt+J to open it from any program
+([record](docs/attn-candidate-20261222.md)).
 
 **Owner-tested clipboard candidate:** `paste1` adds quoted screenshot paths,
 per-pane broadcast paste boundaries and the original-tab binding across async
@@ -533,6 +534,7 @@ check above records the later migration to `rmb3`.
 | `Ctrl+N` | New default-profile (Ubuntu) tab, like **+** |
 | `Ctrl+Enter`, `Shift+Enter` | `User.AgentNewline`: send LF (`\n`) to the application |
 | `Alt+G` / `Alt+П` | `User.AgentCompact`: send `ESC+g` in both EN/RU layouts; Claude binds `/compact`, HCA handles it for interactive Codex |
+| `Ctrl+Alt+J` | `User.ShowWaitingPane`: from any program, open the pane that waits (`lf-attn5`; the argument `waitingPane` needs patch 18) |
 | `Ctrl+Shift+F`, `Ctrl+Shift+P` | Standard search and command palette |
 
 `alt+g` matches Windows virtual key `G` in both layouts. The `sendInput` action

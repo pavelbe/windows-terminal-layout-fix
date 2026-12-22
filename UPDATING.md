@@ -1,6 +1,6 @@
 # Updating Windows Terminal and porting our patches
 
-**2026-12-22:** the newest local candidate is `lf-attn3` on `v1.25.3551.0`; its
+**2026-12-23:** the newest local candidate is `lf-attn5` on `v1.25.3551.0`; its
 patches are the numbered set in `patches/v1.25.3551.0`, and the build recipe now
 pins that source state. See [the candidate record](docs/attn-candidate-20261222.md).
 The `paste3` notes below describe the previous candidate.
