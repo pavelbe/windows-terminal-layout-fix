@@ -65,7 +65,7 @@ build version in lifecycle diagnostics. `paste3` adds logger formatting and an
 automatic embedded-icon packaging check.
 Build, delivery and remaining manual checks are tracked in
 [the candidate record](docs/paste-candidate-20261103.md). HCA's outside-Terminal
-fallback remains `lf-menu3`; these checks do not implicitly switch routing.
+fallback follows the build where `wt` was used last (2026-12-22).
 
 ## Tested build and maintainer recovery notes
 
@@ -284,11 +284,11 @@ and screen buffers are deliberately unpublished. New sessions persist after
 normal exit. The settings file does not restore live agent processes.
 
 HCA commands `wt`, `atreno`, `wtc`, `wtd`, `wtw`, `wtp` and `wth` have a separate
-launch target. As checked on 2026-11-06, inside a Windows Terminal session HCA
-resolves the current portable runtime, which is `lf-menu3` here; outside
-Terminal, channel `layout-fix` selects the same
-`Programs/WT-Layout-Fix-1.25.2733.0-lf-menu3\terminal-1.25.2733.0` runtime.
-Pinning the newer EXE does not change HCA. To inspect the live selection in an
+launch target. Inside a Windows Terminal session HCA resolves the portable
+runtime of the foreground window. Outside Terminal, channel `layout-fix` selects
+the installed build where a `wt` command ran last (since 2026-12-22), or
+`Programs/WT-Layout-Fix-1.25.2733.0-lf-menu3\terminal-1.25.2733.0` without such a
+record. Pinning a newer EXE does not change HCA; using `wt` in it does. To inspect the live selection in an
 idle Zsh prompt:
 
 ```zsh
@@ -297,13 +297,9 @@ wt-doctor
 ```
 
 Inside Terminal, `wt-doctor` should report channel `current-portable` with the
-launcher of the build in use (`lf-menu3` after the switch); outside Terminal it
-reports channel `layout-fix` with the same launcher (checked on this PC). A
-future candidate still needs the
-resolver path, `tests/test-wt-commands.sh` and the HCA runbook updated together,
-as in
-[UPDATING section 7](UPDATING.md#7-переключить-запуск-и-оставить-откат);
-recovery acceptance alone does not move the fallback. Launch the accepted
+launcher of the build in use; outside Terminal it reports channel `layout-fix`
+with the launcher of the build used last. A new build needs no HCA edit, see
+[UPDATING section 7](UPDATING.md#7-переключить-запуск-и-оставить-откат). Launch the accepted
 `lf-menu3` build through its pinned shortcut **Terminal LF Menu 1.25**;
 **Terminal LF RMB3 1.25** remains the rollback. A project without a count
 opens one new single-pane tab in the most recently active window of this build.

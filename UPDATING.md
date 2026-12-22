@@ -61,9 +61,8 @@ Do not overwrite or delete the accepted `lf-menu3` runtime during candidate
 preparation; `WT-Layout-Fix-1.25.2733.0-lf-rmb3` stays installed as rollback,
 and `lf-menu2` remains from the previous acceptance.
 Inside a Windows Terminal session, HCA follows the current portable
-runtime. Outside Terminal, the `layout-fix` fallback now selects the same
-`lf-menu3` runtime; the resolver, its test and the HCA runbook were updated
-together on 2026-11-06.
+runtime. Outside Terminal, the `layout-fix` fallback selects the build where
+`wt` was used last, and `lf-menu3` without such a record (2026-12-22).
 Candidates use separate directories, never a symlink to shared live settings.
 
 To migrate tabs/buffers later, save work and exit the old Terminal normally,
@@ -483,15 +482,15 @@ windows normally. Copy private state while the candidate is closed; verify
 restoration again. If incompatible, keep the candidate's clean state and the
 original backup; do not hand-edit state. Launch and pin the new EXE.
 
-**HCA routing needs a separate change.** As checked on 2026-11-06,
+**HCA routing follows by itself (2026-12-22).**
 `_wt_resolve_terminal()` in
 `~/hca-system-v3/modules/zsh/terminal/81-wt-split-panes.zsh` follows the current
-portable runtime inside a Windows Terminal session and selects the accepted
-`lf-menu3` runtime outside Terminal (channel `layout-fix`). Do not promote a
-recovery release into daily routing implicitly: a new candidate still needs the
-resolver path, `tests/test-wt-commands.sh` and the HCA runbook updated together;
-keep
-channel `layout-fix`. Do not hide new binaries in a folder bearing an old version.
+portable runtime inside a Windows Terminal session and records it in
+`~/.hca/wt-last-terminal.txt`; outside Terminal, channel `layout-fix` uses that
+record. Only builds under `%LOCALAPPDATA%\Programs` count, and a candidate that
+was only installed is never recorded. The literal `lf-menu3` path is the last
+resort: before removing that build, update the resolver path,
+`tests/test-wt-commands.sh` and the HCA runbook together. Do not hide new binaries in a folder bearing an old version.
 
 For an official **installed** Preview/Stable package, set
 `settings.windows_terminal_channel: preview` or `stable` in HCA

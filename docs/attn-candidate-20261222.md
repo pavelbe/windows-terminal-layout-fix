@@ -72,4 +72,5 @@ every one of them, selected, inactive and blinking.
 
 - Owner acceptance: daily use, screenshots and multi-file paste, right-button
   paste, RU/EN switching with many tabs.
-- HCA keeps selecting `lf-menu3` outside Terminal until the owner switches.
+- HCA follows by itself: using `wt` once in `attn3` makes it the launch target
+  outside Terminal too.

@@ -19,8 +19,8 @@ HCA owns `wt` and AI commands; read the
   `lf-menu3` binary. Read docs/paste-candidate-20261103.md for its delivered
   runtime, evidence and pending manual acceptance.
 - Inside Terminal HCA follows the current portable runtime; outside, channel
-  `layout-fix` selects the accepted `lf-menu3` runtime (resolver, test and
-  runbook updated 2026-11-06). Switch routing only on owner request.
+  `layout-fix` selects the build where `wt` was used last and `lf-menu3` without
+  a record (owner request 2026-12-22). A new build needs no routing edit.
 - build/recovery-manifest.json belongs to the immutable layout-fix.1 archive.
   Keep both historical receipts and published assets unchanged. A new archive
   needs its own versioned manifest measured from the exact packaged bytes;
