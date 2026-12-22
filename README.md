@@ -52,6 +52,10 @@ settings drift is checked by `build/Test-RuntimeState.sh`. The published
 `layout-fix.3` record and its remaining checks are in
 [docs/release-layout-fix.3.md](docs/release-layout-fix.3.md).
 
+**Attention candidate (2026-12-22, awaiting owner acceptance):** `lf-attn2` on
+`v1.25.3551.0` makes a tab that waits for its user blink, frames the waiting pane
+and adds Ctrl+Shift+J to go to it ([record](docs/attn-candidate-20261222.md)).
+
 **Owner-tested clipboard candidate:** `paste1` adds quoted screenshot paths,
 per-pane broadcast paste boundaries and the original-tab binding across async
 clipboard access. The owner confirmed screenshots, multiple-image paste,

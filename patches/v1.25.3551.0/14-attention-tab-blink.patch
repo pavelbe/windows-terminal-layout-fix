@@ -1,0 +1,155 @@
+diff --git a/src/cascadia/TerminalApp/Tab.cpp b/src/cascadia/TerminalApp/Tab.cpp
+index d80fe84..6c58910 100644
+--- a/src/cascadia/TerminalApp/Tab.cpp
++++ b/src/cascadia/TerminalApp/Tab.cpp
+@@ -123,6 +123,79 @@ namespace winrt::TerminalApp::implementation
+         _bellIndicatorTimer.Stop();
+     }
+ 
++    // Method Description:
++    // - One phase of the attention blink: the tab is either lit in the attention
++    //   color or shows its own color.
++    // Arguments:
++    // - sender, e: not used
++    void Tab::_AttentionTimerTick(const Windows::Foundation::IInspectable& /*sender*/, const Windows::Foundation::IInspectable& /*e*/)
++    {
++        _SetAttentionLit(!_attentionLit);
++    }
++
++    // Method Description:
++    // - Lights the tab of a pane that waits for its user: progress state 4
++    //   (paused, amber) or 2 (error, red), combined over all panes. It blinks
++    //   while the tab is not selected and has not been visited since the signal,
++    //   then stays lit in the background until the application clears the state.
++    //   A selected tab keeps its own color.
++    // Arguments:
++    // - taskbarState: the combined OSC 9;4 state of this tab
++    void Tab::_UpdateAttention(const uint64_t taskbarState)
++    {
++        if (taskbarState != 2 && taskbarState != 4)
++        {
++            _attentionTimer.Stop();
++            _attentionSeen = false;
++            _SetAttentionLit(false);
++            _attentionColor.reset();
++            return;
++        }
++
++        const auto color = taskbarState == 2 ? til::color{ 0xFF, 0x3B, 0x30 } : til::color{ 0xFF, 0xB3, 0x00 };
++        const auto changed = !_attentionColor || *_attentionColor != color;
++        if (changed)
++        {
++            // An error after a pause is a new signal, also for a visited tab.
++            _attentionColor = color;
++            _attentionSeen = false;
++            _attentionLit = false;
++        }
++
++        if (_focused())
++        {
++            _attentionSeen = true;
++            _attentionTimer.Stop();
++            _SetAttentionLit(false);
++        }
++        else if (_attentionSeen)
++        {
++            _attentionTimer.Stop();
++            _SetAttentionLit(true);
++        }
++        else if (changed)
++        {
++            // Applications repeat their progress state. Only a new signal
++            // starts the blink, so a repetition cannot freeze its phase.
++            if (!_attentionTimer)
++            {
++                _attentionTimer.Interval(std::chrono::milliseconds(600));
++                _attentionTimer.Tick({ get_weak(), &Tab::_AttentionTimerTick });
++            }
++            _SetAttentionLit(true);
++            _attentionTimer.Start();
++        }
++    }
++
++    void Tab::_SetAttentionLit(const bool lit)
++    {
++        if (_attentionLit != lit)
++        {
++            _attentionLit = lit;
++            _RecalculateAndApplyTabColor();
++        }
++    }
++
+     // Method Description:
+     // - Initializes a TabViewItem for this Tab instance.
+     // Arguments:
+@@ -363,6 +436,8 @@ namespace winrt::TerminalApp::implementation
+                 ShowBellIndicator(false);
+             }
+         }
++
++        _UpdateAttention(GetCombinedTaskbarState().State());
+     }
+ 
+     // Method Description:
+@@ -1283,6 +1358,8 @@ namespace winrt::TerminalApp::implementation
+             _tabStatus.IsProgressRingActive(false);
+         }
+ 
++        _UpdateAttention(taskbarState);
++
+         // fire an event signaling that our taskbar progress changed.
+         TaskbarProgressChanged.raise(nullptr, nullptr);
+     }
+@@ -2289,8 +2366,13 @@ namespace winrt::TerminalApp::implementation
+         // color specified in the profile. If neither of those were set,
+         // then look to _themeColor to see if there's a value there.
+         // Otherwise, clear our color, falling back to the TabView defaults.
++        // A lit attention signal goes before all of them.
+         const auto currentColor = GetTabColor();
+-        if (currentColor.has_value())
++        if (_attentionLit && _attentionColor)
++        {
++            _ApplyTabColorOnUIThread(*_attentionColor);
++        }
++        else if (currentColor.has_value())
+         {
+             _ApplyTabColorOnUIThread(currentColor.value());
+         }
+@@ -2384,12 +2466,14 @@ namespace winrt::TerminalApp::implementation
+         selectedTabBrush.Color(color);
+ 
+         // Start with the current tab color, set to Opacity=.3
+-        auto deselectedTabColor = color.with_alpha(77); // 255 * .3 = 77
++        // An attention signal is for a deselected tab: keep it at full brightness.
++        auto deselectedTabColor = _attentionLit ? color : color.with_alpha(77); // 255 * .3 = 77
+ 
+         // If we DON'T have a color set from the color picker, or the profile's
+         // tabColor, but we do have a unfocused color in the theme, use the
+         // unfocused theme color here instead.
+-        if (!GetTabColor().has_value() &&
++        if (!_attentionLit &&
++            !GetTabColor().has_value() &&
+             _unfocusedThemeColor != nullptr)
+         {
+             // Safely get the active control's brush.
+diff --git a/src/cascadia/TerminalApp/Tab.h b/src/cascadia/TerminalApp/Tab.h
+index d752574..e263628 100644
+--- a/src/cascadia/TerminalApp/Tab.h
++++ b/src/cascadia/TerminalApp/Tab.h
+@@ -210,6 +210,16 @@ namespace winrt::TerminalApp::implementation
+         SafeDispatcherTimer _bellIndicatorTimer;
+         void _BellIndicatorTimerTick(const Windows::Foundation::IInspectable& sender, const Windows::Foundation::IInspectable& e);
+ 
++        // Owner patch: a tab that waits for its user (OSC 9;4 state 2 or 4 in any
++        // pane) blinks at full brightness until it is visited, then stays lit.
++        SafeDispatcherTimer _attentionTimer;
++        std::optional<til::color> _attentionColor{};
++        bool _attentionLit{ false };
++        bool _attentionSeen{ false };
++        void _AttentionTimerTick(const Windows::Foundation::IInspectable& sender, const Windows::Foundation::IInspectable& e);
++        void _UpdateAttention(const uint64_t taskbarState);
++        void _SetAttentionLit(const bool lit);
++
+         void _UpdateHeaderControlMaxWidth();
+ 
+         void _CreateContextMenu();

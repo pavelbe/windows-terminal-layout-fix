@@ -1,6 +1,6 @@
 {
     "$help": "https://aka.ms/terminal-documentation",
-    "$schema": "https://raw.githubusercontent.com/microsoft/terminal/main/doc/cascadia/profiles.schema.json",
+    "$schema": "https://aka.ms/terminal-profiles-schema",
     "actions":
     [
         {
@@ -11,34 +11,39 @@
             "id": "User.AgentCompact"
         },
         {
-            "command": {
+            "command":
+            {
                 "action": "sendInput",
                 "input": "\n"
             },
             "id": "User.AgentNewline"
         },
         {
-            "command": "closeTab",
-            "id": "User.CloseTab"
-        },
-        {
-            "command": "newTab",
+            "command":
+            {
+                "action": "newTab"
+            },
             "id": "User.NewTab"
         },
         {
-            "command": {
-                "action": "newTab",
-                "index": 9
+            "command":
+            {
+                "action": "closeTab"
             },
-            "id": "Terminal.OpenNewTabProfile9"
+            "id": "User.CloseTab"
+        },
+        {
+            "command":
+            {
+                "action": "newTab",
+                "profile": "{caa37a69-2b95-4277-8f08-1064a3fef5a2}"
+            },
+            "id": "User.OpenExplorerHere"
         }
     ],
-    "launchMode": "maximized",
-    "disableAnimations": true,
-    "experimental.detectURLs": true,
-    "experimental.scrollToChangeOpacity": false,
     "copyFormatting": "none",
-    "defaultProfile": "{52d9ee01-10f5-4261-b4f6-7e4c493c6749}",
+    "defaultProfile": "{a5b7e3bf-3d8e-54be-b278-6b2c845effe4}",
+    "disableAnimations": true,
     "disabledProfileSources":
     [
         "Windows.Terminal.Wsl",
@@ -47,6 +52,8 @@
         "Windows.Terminal.VisualStudio",
         "Windows.Terminal.SSH"
     ],
+    "experimental.detectURLs": true,
+    "experimental.scrollToChangeOpacity": false,
     "firstWindowPreference": "persistedLayoutAndContent",
     "keybindings":
     [
@@ -59,51 +66,71 @@
             "keys": "ctrl+enter"
         },
         {
-            "id": "User.AgentNewline",
-            "keys": "shift+enter"
-        },
-        {
-            "id": "Terminal.CopyToClipboard",
-            "keys": "ctrl+c"
-        },
-        {
             "id": "Terminal.PasteFromClipboard",
             "keys": "ctrl+v"
+        },
+        {
+            "id": "User.AgentNewline",
+            "keys": "shift+enter"
         },
         {
             "id": "Terminal.DuplicatePaneAuto",
             "keys": "alt+shift+d"
         },
         {
-            "id": null,
-            "keys": "ctrl+shift+period"
+            "id": "Terminal.CopyToClipboard",
+            "keys": "ctrl+c"
         },
         {
-            "id": "User.CloseTab",
-            "keys": "ctrl+w"
+            "id": null,
+            "keys": "ctrl+shift+period"
         },
         {
             "id": "User.NewTab",
             "keys": "ctrl+n"
         },
         {
-            "id": "Terminal.OpenNewTabProfile9",
+            "id": "User.CloseTab",
+            "keys": "ctrl+w"
+        },
+        {
+            "id": "User.OpenExplorerHere",
             "keys": "alt+0"
         }
     ],
+    "launchMode": "maximized",
     "newTabMenu":
     [
         {
-            "type": "remainingProfiles"
+            "icon": null,
+            "profile": "{a5b7e3bf-3d8e-54be-b278-6b2c845effe4}",
+            "type": "profile"
+        },
+        {
+            "icon": null,
+            "profile": "{52d9ee01-10f5-4261-b4f6-7e4c493c6749}",
+            "type": "profile"
+        },
+        {
+            "icon": null,
+            "profile": "{0caa0dad-35be-5f56-a8ff-afceeeaa6101}",
+            "type": "profile"
+        },
+        {
+            "icon": null,
+            "profile": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
+            "type": "profile"
         },
         {
             "type": "separator"
         },
         {
+            "icon": null,
             "profile": "{caa37a69-2b95-4277-8f08-1064a3fef5a2}",
             "type": "profile"
         },
         {
+            "icon": null,
             "profile": "{e6846116-99a8-4ff8-8c16-d515fd910ee0}",
             "type": "profile"
         }
@@ -129,11 +156,13 @@
                 "name": "CMD"
             },
             {
-                "commandline": "wsl.exe -d Ubuntu",
+                "commandline": "wsl.exe -d Ubuntu-Old",
                 "compatibility.kittyKeyboardMode": false,
                 "guid": "{52d9ee01-10f5-4261-b4f6-7e4c493c6749}",
-                "name": "Ubuntu",
-                "startingDirectory": "~"
+                "icon": "\ud83d\uddc4\ufe0f",
+                "name": "Ubuntu (\u0441\u0442\u0430\u0440\u0430\u044f)",
+                "startingDirectory": "~",
+                "tabColor": "#4A4A4A"
             },
             {
                 "guid": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
@@ -142,7 +171,7 @@
             },
             {
                 "guid": "{4f596825-d564-5ca5-bb0c-5304ac0c2247}",
-                "hidden": false,
+                "hidden": true,
                 "name": "PortableWork",
                 "source": "Microsoft.WSL"
             },
@@ -154,25 +183,25 @@
             },
             {
                 "guid": "{7cc61249-c7b1-5b0a-b932-9ce24f8db665}",
-                "hidden": false,
+                "hidden": true,
                 "name": "ClaudeClient",
                 "source": "Microsoft.WSL"
             },
             {
                 "guid": "{a37abfb4-b81e-5bdc-aafe-32a1496e99e7}",
-                "hidden": false,
+                "hidden": true,
                 "name": "PortableClient",
                 "source": "Microsoft.WSL"
             },
             {
                 "guid": "{c87b03b1-368c-5f86-a319-28e0389d1e17}",
-                "hidden": false,
+                "hidden": true,
                 "name": "Ubuntu-W",
                 "source": "Microsoft.WSL"
             },
             {
                 "guid": "{dd884a80-7470-5daf-b4f1-9e89c6c613e4}",
-                "hidden": false,
+                "hidden": true,
                 "name": "ClaudeWork",
                 "source": "Microsoft.WSL"
             },
@@ -189,6 +218,27 @@
                 "guid": "{e6846116-99a8-4ff8-8c16-d515fd910ee0}",
                 "hidden": false,
                 "name": "Explorer: This PC"
+            },
+            {
+                "background": "#0C0C0C",
+                "colorScheme": "Campbell",
+                "commandline": "wsl.exe -d Ubuntu -u pavelbe",
+                "compatibility.kittyKeyboardMode": false,
+                "cursorColor": "#FFFFFF",
+                "cursorShape": "bar",
+                "foreground": "#CCCCCC",
+                "guid": "{a5b7e3bf-3d8e-54be-b278-6b2c845effe4}",
+                "hidden": false,
+                "icon": "C:\\Users\\Pavel\\AppData\\Local\\TerminalLayoutFix\\icons\\ubuntu.ico",
+                "name": "Ubuntu",
+                "suppressApplicationTitle": false,
+                "startingDirectory": "~"
+            },
+            {
+                "guid": "{f419b0ab-c3a4-54d3-8357-cf3ff067c4da}",
+                "hidden": true,
+                "name": "Ubuntu-New",
+                "source": "Microsoft.WSL"
             }
         ]
     },

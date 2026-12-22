@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [switch]$Run,
-    [string]$SourceRoot = 'C:\Users\Pavel\Source\terminal-v1.25.2733.0',
+    [string]$SourceRoot = 'C:\Users\Pavel\Source\terminal-v1.25.3551.0',
     [string]$GitExePath,
     [string]$VcpkgSeedReceiptPath
 )
@@ -11,8 +11,8 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$ExpectedTag = 'v1.25.2733.0'
-$ExpectedCommit = 'dc8ae365847d41f62d1ebca93815bb00959bc12f'
+$ExpectedTag = 'v1.25.3551.0'
+$ExpectedCommit = 'b0ed9a1e1dbf715edf6f9188882cea3901037a51'
 $WindowsTerminalBranding = 'Release'
 $ExpectedVsInstallPath = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools'
 $VcpkgRepoUri = 'https://github.com/microsoft/vcpkg'
@@ -39,12 +39,16 @@ $VersioningBuildNumber = [int]$VersioningTagParts[2]
 $VersioningBuildRevision = [int]$VersioningTagParts[3]
 # Product/About version embedded in the new EXE/DLL; not a path or download URL.
 # The matching packager's -Destination selects a separate portable runtime folder.
-$VersioningLocalProductVersion = "$VersioningTagVersion-local-layoutfix-paste3"
+$VersioningLocalProductVersion = "$VersioningTagVersion-local-layoutfix-attn2"
 $VersioningFeedKey = 'TerminalDependencies'
 $VersioningOverlayPropsName = 'Directory.Build.props'
 $VersioningOverlayTargetsName = 'Directory.Build.targets'
-$LogRoot = Join-Path $env:LOCALAPPDATA 'TerminalLayoutFix\BuildLogs\WT-v1.25.2733.0'
+$LogRoot = Join-Path $env:LOCALAPPDATA 'TerminalLayoutFix\BuildLogs\WT-v1.25.3551.0'
 $SolutionRestoreTarget = 'OpenConsole.slnx'
+# Only this project needs PackageReference packages. Restoring the whole solution also
+# restores the C# WPF samples, whose .NET 8 reference packs follow the installed SDK
+# (8.0.33 on 2026-12-22) and are absent from Terminal's package feed (8.0.31).
+$PackageRestoreTarget = 'src\cascadia\CascadiaPackage\CascadiaPackage.wapproj'
 $SharedRestoreTarget = 'dep\nuget\packages.config'
 $PackageBuildTarget = 'Terminal\CascadiaPackage'
 $TerminalCoreTestProject = 'src\cascadia\UnitTests_TerminalCore\UnitTests.vcxproj'
@@ -54,6 +58,8 @@ $TaefExe = 'packages\Microsoft.Taef.10.100.251104001\build\Binaries\x64\te.exe'
 $ExpectedStatus = [ordered]@{
     'res/terminal.ico' = ' M'
     'src/cascadia/TerminalApp/AppActionHandlers.cpp' = ' M'
+    'src/cascadia/TerminalApp/Tab.cpp' = ' M'
+    'src/cascadia/TerminalApp/Tab.h' = ' M'
     'src/cascadia/TerminalApp/TerminalAppLib.vcxproj' = ' M'
     'src/cascadia/TerminalApp/TerminalPage.cpp' = ' M'
     'src/cascadia/TerminalApp/TerminalPage.h' = ' M'
@@ -69,28 +75,46 @@ $ExpectedStatus = [ordered]@{
     'src/cascadia/TerminalCore/Terminal.cpp' = ' M'
     'src/cascadia/TerminalCore/Terminal.hpp' = ' M'
     'src/cascadia/UnitTests_TerminalCore/TerminalApiTest.cpp' = ' M'
+    'src/cascadia/TerminalApp/Pane.cpp' = ' M'
+    'src/cascadia/TerminalApp/Pane.h' = ' M'
+    'src/cascadia/TerminalSettingsModel/ActionAndArgs.cpp' = ' M'
+    'src/cascadia/TerminalSettingsModel/ActionMap.cpp' = ' M'
+    'src/cascadia/TerminalSettingsModel/AllShortcutActions.h' = ' M'
+    'src/cascadia/TerminalSettingsModel/Resources/en-US/Resources.resw' = ' M'
+    'src/cascadia/TerminalSettingsModel/Resources/ru-RU/Resources.resw' = ' M'
+    'src/cascadia/TerminalSettingsModel/defaults.json' = ' M'
     'src/cascadia/TerminalApp/ClipboardFiles.h' = '??'
     'src/cascadia/TerminalApp/ClipboardImage.h' = '??'
 }
 
 $ExpectedSourceHashes = [ordered]@{
     'res/terminal.ico' = '6a0a1ab4c869add88fd38761d945563d35d4836751e2fd38c040a7329b10cade'
-    'src/cascadia/TerminalApp/AppActionHandlers.cpp' = 'c333c489a05355ad3932cecbff83ff41da56a5e55c7ac3c149dacf6eb3f856a1'
+    'src/cascadia/TerminalApp/AppActionHandlers.cpp' = '261283dfa69ff08e64d22eff4571a928d46f2f81b4038c6db6687ad9b29570ab'
+    'src/cascadia/TerminalApp/Tab.cpp' = '1f95e6117289f18ebbe0efffdcf6d508a1fa03d5c8493bdbc9270ecf895b9dd9'
+    'src/cascadia/TerminalApp/Tab.h' = 'fc404cbfc0d319809dee3e307c57375e2eb135e37b351d8494e82e0c9c894b10'
     'src/cascadia/TerminalApp/TerminalAppLib.vcxproj' = '4a0e19b3cecfa5b3918f71b01bb496757a009138e81d17d29d22a50224001611'
-    'src/cascadia/TerminalApp/TerminalPage.cpp' = 'd893360219299bb27449e75624ce68938230096ef1e082f867fbbd7cfc8058a8'
-    'src/cascadia/TerminalApp/TerminalPage.h' = 'be74cd1284822fe784dd81607d3777646ca810fa6d916d87c594629a2e64c417'
+    'src/cascadia/TerminalApp/TerminalPage.cpp' = 'e083a907b414ef22c7ae083bf96fc2ad33abf30d4116c79be1f7fa4242c4dd95'
+    'src/cascadia/TerminalApp/TerminalPage.h' = '86aebcef741b4dbacfb173ba088bb18d7b1fc47dd4518faae032a5b8937869b5'
     'src/cascadia/TerminalApp/TerminalPaneContent.cpp' = 'e06f495faeed8e142dc2e6ee25aee4c068ece250787603857006e2bb9c72e7cb'
     'src/cascadia/TerminalApp/TerminalPaneContent.h' = '40febda456e23ee273d5731302a6ad3b808f2e5fec02086ac6233c441bcd6194'
     'src/cascadia/TerminalApp/dll/TerminalApp.vcxproj' = '86c7b61659b99d2bfb468210ccea1b81f50f6ae310c49b67f57d40172f946cce'
-    'src/cascadia/TerminalControl/ControlInteractivity.cpp' = 'dea48b7f73c3582cae9a6e1d50e3e67f3de9a1fdaf675db72d554d07efaf9308'
-    'src/cascadia/TerminalControl/TermControl.cpp' = '4fdd6aa1a62d6507bf4ff92a710b6a53493fb341b028e56cb58568fc8cfd3323'
-    'src/cascadia/TerminalConnection/ConptyConnection.cpp' = '8770f112b4c9a12069bbe3c99f20d6bd31f45fd1af460a1582d2011d75696259'
-    'src/cascadia/TerminalConnection/ConptyConnection.h' = '63ffc99a3c27ba3216ecb3e1c047ce1969300fc57043507005c5d479f986b5c1'
-    'src/cascadia/TerminalConnection/ConptyConnection.idl' = '70ab0a02fa7c9dbde62102d8fa5906c0d4a31b09bfc08e9e882f4b06b2e86ee2'
+    'src/cascadia/TerminalControl/ControlInteractivity.cpp' = 'b92274cc19b4a2d738ce47d151de43f05b05380e97ba55b696a86bafaff34618'
+    'src/cascadia/TerminalControl/TermControl.cpp' = '3baccf13ec84a5e4b002d90142ac8ef358fc685925346dcbde2b26788f03d626'
+    'src/cascadia/TerminalConnection/ConptyConnection.cpp' = '92664b29c13ab97f3d38fa50bf619f028b6329324c938f154cf22955468c570b'
+    'src/cascadia/TerminalConnection/ConptyConnection.h' = '0b45741d651248551d46c04a96c95b87816c43010baf0ede09eb60cff1dee3b2'
+    'src/cascadia/TerminalConnection/ConptyConnection.idl' = '4e48c22d3a4cb36751c9460060db64833d58fd51619e0ade8afe8fa83f2e7c9c'
     'src/cascadia/TerminalConnection/TerminalConnection.vcxproj' = 'a2d833f730fc578ca2e32c8b4e2d4f7411f09210ceb69f1789836e4cf808e2c1'
-    'src/cascadia/TerminalCore/Terminal.cpp' = '668e39077527ffdeb5d774a67d399a46667f91b4d2f91d620ed92e068d0dc48c'
-    'src/cascadia/TerminalCore/Terminal.hpp' = '33eddaf6de362f030901d06ff67bd0a220dff57c571a87782b90282cf8ab12d6'
+    'src/cascadia/TerminalCore/Terminal.cpp' = '7deb43008b5c3620cb3a95fd700c71242dc33ce352274e94f9c7a4c2016f7e96'
+    'src/cascadia/TerminalCore/Terminal.hpp' = '6f8d371c4c90cd2307b1ae9a0ccb3ff94f0bd9c53fbb1d82ce334c6f1b6b6865'
     'src/cascadia/UnitTests_TerminalCore/TerminalApiTest.cpp' = 'e3eacabf2096abc46ff01ae72c540545a433630fe8d1a7880a22381d2ddf975b'
+    'src/cascadia/TerminalApp/Pane.cpp' = '0c01de7926f7d8b83c561e364037b44f108f8268b66c4d8c7eb5748d6d472ea7'
+    'src/cascadia/TerminalApp/Pane.h' = '7f1f83506d5aceca42e73cda7ec261b0db92ee4cde4897c15cc15db4b8df7837'
+    'src/cascadia/TerminalSettingsModel/ActionAndArgs.cpp' = 'd072614a6d6cd6e6f82dcd2963b7a5ac80198a678a5225776e5f039dba5781e9'
+    'src/cascadia/TerminalSettingsModel/ActionMap.cpp' = '894dd2f5cc07ee6382ee5774660293def88d4ebe9728567095e08e51d48791da'
+    'src/cascadia/TerminalSettingsModel/AllShortcutActions.h' = 'cdd9a71a39ad7594ef19ba3c34f520261f33a4191693a76d33d55a5e73b99de4'
+    'src/cascadia/TerminalSettingsModel/Resources/en-US/Resources.resw' = '6105b6afa0af9fc2ea4efe50e12949f8e16e5739c586a534cdfc901af80ea81e'
+    'src/cascadia/TerminalSettingsModel/Resources/ru-RU/Resources.resw' = 'b98d2ed7f9512b952606624ba32834ef7873605049e44e824df123a18fd81c8c'
+    'src/cascadia/TerminalSettingsModel/defaults.json' = 'c2807fe9d9752366fd39747c5ac98508189f2e92b933c9fdd5f6c3d4e1b462c4'
     'src/cascadia/TerminalApp/ClipboardFiles.h' = '1dba6eaa96eb20fc57f3cf65b7502d0f50520499a4fe0f1dcaf5c5a5bf6adbac'
     'src/cascadia/TerminalApp/ClipboardImage.h' = '2ec2f844a73792635e8800a142f5dc169cb4e74590afe8a5c192380e4ea8f5cd'
 }
@@ -400,6 +424,9 @@ if (-not (Test-Path -LiteralPath $NuGetExe -PathType Leaf)) {
 }
 if (-not (Test-Path -LiteralPath (Join-Path $SourceRoot $SolutionRestoreTarget) -PathType Leaf)) {
     throw "Tagged solution is missing: $SolutionRestoreTarget"
+}
+if (-not (Test-Path -LiteralPath (Join-Path $SourceRoot $PackageRestoreTarget) -PathType Leaf)) {
+    throw "Tagged Terminal package project is missing: $PackageRestoreTarget"
 }
 if (-not (Test-Path -LiteralPath (Join-Path $SourceRoot $SharedRestoreTarget) -PathType Leaf)) {
     throw "Tagged shared NuGet package list is missing: $SharedRestoreTarget"
@@ -892,8 +919,8 @@ exit [int]$bootstrapExit
     $Receipt.msbuildExe = $MsBuildExe
     Save-Receipt
 
-    Invoke-LoggedProcess -Name 'restore-solution' -Executable $NuGetExe `
-        -Arguments @('restore', $SolutionRestoreTarget) -WorkingDirectory $SourceRoot
+    Invoke-LoggedProcess -Name 'restore-terminal-package' -Executable $NuGetExe `
+        -Arguments @('restore', $PackageRestoreTarget, '-SolutionDirectory', $SourceRoot) -WorkingDirectory $SourceRoot
     Invoke-LoggedProcess -Name 'restore-shared-packages' -Executable $NuGetExe `
         -Arguments @('restore', $SharedRestoreTarget) -WorkingDirectory $SourceRoot
 
@@ -1085,6 +1112,19 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $SourceRoot 'tools\OpenConsole.psm1') -Force
 [System.Environment]::CurrentDirectory = $SourceRoot
 Set-Location -LiteralPath $SourceRoot
+# InputTest::AltShiftKey resolves 'a' with VkKeyScanW, so it fails while the user types
+# in a layout without Latin letters (2026-12-22, Russian). Wait for a Latin layout.
+Add-Type -Namespace LayoutFix -Name Keyboard -MemberDefinition '
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr processId);
+[DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint thread);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern short VkKeyScanExW(char ch, IntPtr layout);
+public static bool HasLatin() {
+    return VkKeyScanExW((char)97, GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero))) != -1;
+}'
+$waited = 0
+while (-not [LayoutFix.Keyboard]::HasLatin() -and $waited -lt 900) { Start-Sleep -Seconds 1; $waited++ }
+"Waited $waited s for a keyboard layout with Latin letters."
 $global:LASTEXITCODE = 0
 Invoke-OpenConsoleTests -Test terminalCore -Platform x64 -Configuration Release
 $testExit = $global:LASTEXITCODE

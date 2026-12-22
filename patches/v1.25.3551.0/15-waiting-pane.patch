@@ -1,0 +1,434 @@
+diff --git a/src/cascadia/TerminalApp/AppActionHandlers.cpp b/src/cascadia/TerminalApp/AppActionHandlers.cpp
+index 22baf3f..b90a2a9 100644
+--- a/src/cascadia/TerminalApp/AppActionHandlers.cpp
++++ b/src/cascadia/TerminalApp/AppActionHandlers.cpp
+@@ -1204,6 +1204,36 @@ namespace winrt::TerminalApp::implementation
+         }
+     }
+ 
++    void TerminalPage::_HandleNextWaitingPane(const IInspectable& /*sender*/,
++                                              const ActionEventArgs& args)
++    {
++        // Handled also when nothing waits, so the chord never reaches the application.
++        args.Handled(true);
++
++        const auto tabCount = _tabs.Size();
++        const auto current = _GetFocusedTabIndex();
++        if (!current || *current >= tabCount)
++        {
++            return;
++        }
++
++        // First the panes after the active one, then the following tabs, and
++        // the panes before the active one last: repeated presses visit them all.
++        for (uint32_t i = 0; i <= tabCount; ++i)
++        {
++            const auto index = (*current + i) % tabCount;
++            const auto tabImpl{ _GetTabImpl(_tabs.GetAt(index)) };
++            if (tabImpl && tabImpl->FocusWaitingPane(i > 0, i < tabCount))
++            {
++                if (index != *current)
++                {
++                    _SelectTab(index);
++                }
++                return;
++            }
++        }
++    }
++
+     void TerminalPage::_HandleOpenSystemMenu(const IInspectable& /*sender*/,
+                                              const ActionEventArgs& args)
+     {
+diff --git a/src/cascadia/TerminalApp/Pane.cpp b/src/cascadia/TerminalApp/Pane.cpp
+index 29b5f26..10ee3ab 100644
+--- a/src/cascadia/TerminalApp/Pane.cpp
++++ b/src/cascadia/TerminalApp/Pane.cpp
+@@ -17,6 +17,7 @@ using namespace winrt::TerminalApp;
+ 
+ static const int PaneBorderSize = 2;
+ static const int CombinedPaneBorderSize = 2 * PaneBorderSize;
++static const int AttentionFrameSize = 3;
+ 
+ // WARNING: Don't do this! This won't work
+ //   Duration duration{ std::chrono::milliseconds{ 200 } };
+@@ -1228,6 +1229,40 @@ void Pane::UpdateVisuals()
+     const auto& brush{ _ComputeBorderColor() };
+     _borderFirst.BorderBrush(brush);
+     _borderSecond.BorderBrush(brush);
++    _UpdateAttentionFrame();
++}
++
++// Method Description:
++// - Draws a frame around a leaf that waits for its user while another pane of
++//   the tab is active. The regular border is thin and only on the sides next to
++//   other panes. This one lies over the padding of the content, so the terminal
++//   keeps its size and its application gets no resize.
++void Pane::_UpdateAttentionFrame()
++{
++    const auto children{ _root.Children() };
++    uint32_t index{};
++    const auto shown = _attentionFrame && children.IndexOf(_attentionFrame, index);
++
++    if (!_IsLeaf() || _lastActive || !IsWaitingForUser())
++    {
++        if (shown)
++        {
++            children.RemoveAt(index);
++        }
++        return;
++    }
++
++    if (!_attentionFrame)
++    {
++        _attentionFrame = Controls::Border{};
++        _attentionFrame.BorderThickness(ThicknessHelper::FromUniformLength(AttentionFrameSize));
++        _attentionFrame.IsHitTestVisible(false);
++    }
++    _attentionFrame.BorderBrush(_ComputeBorderColor());
++    if (!shown)
++    {
++        children.Append(_attentionFrame);
++    }
+ }
+ 
+ // Method Description:
+@@ -2966,6 +3001,16 @@ bool Pane::ContainsReadOnly() const
+                        (_firstChild->ContainsReadOnly() || _secondChild->ContainsReadOnly());
+ }
+ 
++// Method Description:
++// - Returns true if this is a leaf whose application waits for its user:
++//   OSC 9;4 progress state 4 (paused) or 2 (error).
++bool Pane::IsWaitingForUser() const
++{
++    const auto content{ GetContent() };
++    const auto state = content ? content.TaskbarState() : 0;
++    return state == 2 || state == 4;
++}
++
+ // Method Description:
+ // - If we're a parent, place the taskbar state for all our leaves into the
+ //   provided vector.
+@@ -3063,6 +3108,14 @@ winrt::Windows::UI::Xaml::Media::SolidColorBrush Pane::_ComputeBorderColor()
+         return _themeResources.focusedBorderBrush;
+     }
+ 
++    if (IsWaitingForUser())
++    {
++        // The colors of the attention tab: red for an error, amber for a pause.
++        return winrt::Windows::UI::Xaml::Media::SolidColorBrush{ _content.TaskbarState() == 2 ?
++                                                                     winrt::Windows::UI::Color{ 0xFF, 0xFF, 0x3B, 0x30 } :
++                                                                     winrt::Windows::UI::Color{ 0xFF, 0xFF, 0xB3, 0x00 } };
++    }
++
+     if (_broadcastEnabled && (_IsLeaf() && !_content.ReadOnly()))
+     {
+         return _themeResources.broadcastBorderBrush;
+diff --git a/src/cascadia/TerminalApp/Pane.h b/src/cascadia/TerminalApp/Pane.h
+index ecc81fa..c3cb3ba 100644
+--- a/src/cascadia/TerminalApp/Pane.h
++++ b/src/cascadia/TerminalApp/Pane.h
+@@ -148,6 +148,7 @@ public:
+     void FinalizeConfigurationGivenDefault();
+ 
+     bool ContainsReadOnly() const;
++    bool IsWaitingForUser() const;
+ 
+     void EnableBroadcast(bool enabled);
+     void BroadcastKey(const winrt::Microsoft::Terminal::Control::TermControl& sourceControl, const WORD vkey, const WORD scanCode, const winrt::Microsoft::Terminal::Core::ControlKeyStates modifiers, const bool keyDown);
+@@ -234,6 +235,7 @@ private:
+     winrt::Windows::UI::Xaml::Controls::Grid _root{};
+     winrt::Windows::UI::Xaml::Controls::Border _borderFirst{};
+     winrt::Windows::UI::Xaml::Controls::Border _borderSecond{};
++    winrt::Windows::UI::Xaml::Controls::Border _attentionFrame{ nullptr };
+ 
+     PaneResources _themeResources;
+ 
+@@ -263,6 +265,7 @@ private:
+ 
+     bool _IsLeaf() const noexcept;
+     bool _HasFocusedChild() const noexcept;
++    void _UpdateAttentionFrame();
+     void _SetupChildCloseHandlers();
+     winrt::TerminalApp::IPaneContent _takePaneContent();
+     void _setPaneContent(winrt::TerminalApp::IPaneContent content);
+diff --git a/src/cascadia/TerminalApp/Tab.cpp b/src/cascadia/TerminalApp/Tab.cpp
+index 6c58910..b80066f 100644
+--- a/src/cascadia/TerminalApp/Tab.cpp
++++ b/src/cascadia/TerminalApp/Tab.cpp
+@@ -135,15 +135,43 @@ namespace winrt::TerminalApp::implementation
+ 
+     // Method Description:
+     // - Lights the tab of a pane that waits for its user: progress state 4
+-    //   (paused, amber) or 2 (error, red), combined over all panes. It blinks
+-    //   while the tab is not selected and has not been visited since the signal,
+-    //   then stays lit in the background until the application clears the state.
+-    //   A selected tab keeps its own color.
+-    // Arguments:
+-    // - taskbarState: the combined OSC 9;4 state of this tab
+-    void Tab::_UpdateAttention(const uint64_t taskbarState)
++    //   (paused, amber) or 2 (error, red) in any pane. It blinks while the tab is
++    //   not selected and has not been visited since the last signal, then stays
++    //   lit in the background until the applications clear the state. A selected
++    //   tab keeps its own color, its waiting panes have a colored frame.
++    void Tab::_UpdateAttention()
+     {
+-        if (taskbarState != 2 && taskbarState != 4)
++        std::vector<std::pair<uint32_t, uint64_t>> waiting;
++        if (_rootPane)
++        {
++            _rootPane->WalkTree([&](const auto& pane) {
++                if (pane->IsWaitingForUser())
++                {
++                    waiting.emplace_back(pane->Id().value_or(std::numeric_limits<uint32_t>::max()), pane->GetContent().TaskbarState());
++                }
++            });
++        }
++
++        // Applications repeat their progress state. Only a pane that was not
++        // waiting before, or an error after a pause, is a new signal.
++        auto newSignal = false;
++        auto hasError = false;
++        for (const auto& pane : waiting)
++        {
++            newSignal = newSignal || std::find(_waitingPanes.begin(), _waitingPanes.end(), pane) == _waitingPanes.end();
++            hasError = hasError || pane.second == 2;
++        }
++
++        if (waiting != _waitingPanes)
++        {
++            _waitingPanes = std::move(waiting);
++            if (_rootPane)
++            {
++                _rootPane->WalkTree([](const auto& pane) { pane->UpdateVisuals(); });
++            }
++        }
++
++        if (_waitingPanes.empty())
+         {
+             _attentionTimer.Stop();
+             _attentionSeen = false;
+@@ -152,14 +180,21 @@ namespace winrt::TerminalApp::implementation
+             return;
+         }
+ 
+-        const auto color = taskbarState == 2 ? til::color{ 0xFF, 0x3B, 0x30 } : til::color{ 0xFF, 0xB3, 0x00 };
+-        const auto changed = !_attentionColor || *_attentionColor != color;
+-        if (changed)
++        const auto color = hasError ? til::color{ 0xFF, 0x3B, 0x30 } : til::color{ 0xFF, 0xB3, 0x00 };
++        if (!_attentionColor || *_attentionColor != color)
+         {
+-            // An error after a pause is a new signal, also for a visited tab.
+             _attentionColor = color;
++            if (_attentionLit)
++            {
++                _RecalculateAndApplyTabColor();
++            }
++        }
++
++        if (newSignal)
++        {
+             _attentionSeen = false;
+-            _attentionLit = false;
++            // The taskbar button flashes if another window has the focus.
++            TabRaiseVisualBell.raise();
+         }
+ 
+         if (_focused())
+@@ -173,10 +208,8 @@ namespace winrt::TerminalApp::implementation
+             _attentionTimer.Stop();
+             _SetAttentionLit(true);
+         }
+-        else if (changed)
++        else if (newSignal)
+         {
+-            // Applications repeat their progress state. Only a new signal
+-            // starts the blink, so a repetition cannot freeze its phase.
+             if (!_attentionTimer)
+             {
+                 _attentionTimer.Interval(std::chrono::milliseconds(600));
+@@ -437,7 +470,7 @@ namespace winrt::TerminalApp::implementation
+             }
+         }
+ 
+-        _UpdateAttention(GetCombinedTaskbarState().State());
++        _UpdateAttention();
+     }
+ 
+     // Method Description:
+@@ -1043,6 +1076,57 @@ namespace winrt::TerminalApp::implementation
+         return res;
+     }
+ 
++    // Method Description:
++    // - Makes the first pane that waits for its user the active pane of this tab.
++    //   A zoomed tab stays zoomed, on the new pane.
++    // Arguments:
++    // - beforeActive: look at the panes before the active one
++    // - afterActive: look at the panes after the active one. With both, the
++    //   active pane is looked at too.
++    // Return Value:
++    // - true if such a pane was found
++    bool Tab::FocusWaitingPane(const bool beforeActive, const bool afterActive)
++    {
++        ASSERT_UI_THREAD();
++
++        if (_rootPane == nullptr)
++        {
++            return false;
++        }
++
++        std::shared_ptr<Pane> target;
++        auto pastActive = false;
++        _rootPane->WalkTree([&](const auto& pane) {
++            const auto isActive = pane == _activePane;
++            const auto wanted = isActive ? beforeActive && afterActive : (pastActive ? afterActive : beforeActive);
++            pastActive = pastActive || isActive;
++            if (wanted && pane->IsWaitingForUser())
++            {
++                target = pane;
++                return true;
++            }
++            return false;
++        });
++
++        if (!target)
++        {
++            return false;
++        }
++
++        if (target != _activePane)
++        {
++            _changingActivePane = true;
++            _rootPane->FocusPane(target);
++            _changingActivePane = false;
++
++            if (_zoomedPane)
++            {
++                UpdateZoom(target);
++            }
++        }
++        return true;
++    }
++
+     void Tab::Close()
+     {
+         ASSERT_UI_THREAD();
+@@ -1358,7 +1442,7 @@ namespace winrt::TerminalApp::implementation
+             _tabStatus.IsProgressRingActive(false);
+         }
+ 
+-        _UpdateAttention(taskbarState);
++        _UpdateAttention();
+ 
+         // fire an event signaling that our taskbar progress changed.
+         TaskbarProgressChanged.raise(nullptr, nullptr);
+diff --git a/src/cascadia/TerminalApp/Tab.h b/src/cascadia/TerminalApp/Tab.h
+index e263628..c059cde 100644
+--- a/src/cascadia/TerminalApp/Tab.h
++++ b/src/cascadia/TerminalApp/Tab.h
+@@ -57,6 +57,7 @@ namespace winrt::TerminalApp::implementation
+         bool NavigateFocus(const winrt::Microsoft::Terminal::Settings::Model::FocusDirection& direction);
+         bool SwapPane(const winrt::Microsoft::Terminal::Settings::Model::FocusDirection& direction);
+         bool FocusPane(const uint32_t id);
++        bool FocusWaitingPane(const bool beforeActive, const bool afterActive);
+ 
+         void UpdateSettings(const winrt::Microsoft::Terminal::Settings::Model::CascadiaSettings& settings);
+         void UpdateTitle();
+@@ -214,10 +215,11 @@ namespace winrt::TerminalApp::implementation
+         // pane) blinks at full brightness until it is visited, then stays lit.
+         SafeDispatcherTimer _attentionTimer;
+         std::optional<til::color> _attentionColor{};
++        std::vector<std::pair<uint32_t, uint64_t>> _waitingPanes;
+         bool _attentionLit{ false };
+         bool _attentionSeen{ false };
+         void _AttentionTimerTick(const Windows::Foundation::IInspectable& sender, const Windows::Foundation::IInspectable& e);
+-        void _UpdateAttention(const uint64_t taskbarState);
++        void _UpdateAttention();
+         void _SetAttentionLit(const bool lit);
+ 
+         void _UpdateHeaderControlMaxWidth();
+diff --git a/src/cascadia/TerminalSettingsModel/ActionAndArgs.cpp b/src/cascadia/TerminalSettingsModel/ActionAndArgs.cpp
+index 6c896ca..aad6b16 100644
+--- a/src/cascadia/TerminalSettingsModel/ActionAndArgs.cpp
++++ b/src/cascadia/TerminalSettingsModel/ActionAndArgs.cpp
+@@ -99,6 +99,7 @@ static constexpr std::string_view RestartConnectionKey{ "restartConnection" };
+ static constexpr std::string_view ToggleBroadcastInputKey{ "toggleBroadcastInput" };
+ static constexpr std::string_view OpenScratchpadKey{ "experimental.openScratchpad" };
+ static constexpr std::string_view OpenAboutKey{ "openAbout" };
++static constexpr std::string_view NextWaitingPaneKey{ "nextWaitingPane" };
+ static constexpr std::string_view QuickFixKey{ "quickFix" };
+ static constexpr std::string_view OpenCWDKey{ "openCWD" };
+ 
+diff --git a/src/cascadia/TerminalSettingsModel/ActionMap.cpp b/src/cascadia/TerminalSettingsModel/ActionMap.cpp
+index 062d303..bfac4cc 100644
+--- a/src/cascadia/TerminalSettingsModel/ActionMap.cpp
++++ b/src/cascadia/TerminalSettingsModel/ActionMap.cpp
+@@ -107,6 +107,7 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
+                 { ShortcutAction::NewTab, USES_RESOURCE(L"NewTabCommandKey") },
+                 { ShortcutAction::NewWindow, USES_RESOURCE(L"NewWindowCommandKey") },
+                 { ShortcutAction::NextTab, USES_RESOURCE(L"NextTabCommandKey") },
++                { ShortcutAction::NextWaitingPane, USES_RESOURCE(L"NextWaitingPaneCommandKey") },
+                 { ShortcutAction::OpenAbout, USES_RESOURCE(L"OpenAboutCommandKey") },
+                 { ShortcutAction::OpenCWD, USES_RESOURCE(L"OpenCWDCommandKey") },
+                 { ShortcutAction::OpenNewTabDropdown, USES_RESOURCE(L"OpenNewTabDropdownCommandKey") },
+diff --git a/src/cascadia/TerminalSettingsModel/AllShortcutActions.h b/src/cascadia/TerminalSettingsModel/AllShortcutActions.h
+index b9855d9..c115453 100644
+--- a/src/cascadia/TerminalSettingsModel/AllShortcutActions.h
++++ b/src/cascadia/TerminalSettingsModel/AllShortcutActions.h
+@@ -90,6 +90,7 @@
+     ON_ALL_ACTIONS(GlobalSummon)            \
+     ON_ALL_ACTIONS(QuakeMode)               \
+     ON_ALL_ACTIONS(FocusPane)               \
++    ON_ALL_ACTIONS(NextWaitingPane)         \
+     ON_ALL_ACTIONS(OpenSystemMenu)          \
+     ON_ALL_ACTIONS(ExportBuffer)            \
+     ON_ALL_ACTIONS(ClearBuffer)             \
+diff --git a/src/cascadia/TerminalSettingsModel/Resources/en-US/Resources.resw b/src/cascadia/TerminalSettingsModel/Resources/en-US/Resources.resw
+index 7e20657..d739f87 100644
+--- a/src/cascadia/TerminalSettingsModel/Resources/en-US/Resources.resw
++++ b/src/cascadia/TerminalSettingsModel/Resources/en-US/Resources.resw
+@@ -727,6 +727,9 @@
+     <value>Search the web for selected text</value>
+     <comment>This will open a web browser to search for some user-selected text</comment>
+   </data>
++  <data name="NextWaitingPaneCommandKey" xml:space="preserve">
++    <value>Go to the next pane that waits for you</value>
++  </data>
+   <data name="OpenAboutCommandKey" xml:space="preserve">
+     <value>Open about dialog</value>
+     <comment>This will open the "about" dialog, to display version info and other documentation</comment>
+diff --git a/src/cascadia/TerminalSettingsModel/Resources/ru-RU/Resources.resw b/src/cascadia/TerminalSettingsModel/Resources/ru-RU/Resources.resw
+index fbae092..9c19211 100644
+--- a/src/cascadia/TerminalSettingsModel/Resources/ru-RU/Resources.resw
++++ b/src/cascadia/TerminalSettingsModel/Resources/ru-RU/Resources.resw
+@@ -727,6 +727,9 @@
+     <value>Поиск выделенного текста в Интернете</value>
+     <comment>This will open a web browser to search for some user-selected text</comment>
+   </data>
++  <data name="NextWaitingPaneCommandKey" xml:space="preserve">
++    <value>Перейти к следующей панели, которая ждёт вас</value>
++  </data>
+   <data name="OpenAboutCommandKey" xml:space="preserve">
+     <value>Открыть диалоговое окно "О программе"</value>
+     <comment>This will open the "about" dialog, to display version info and other documentation</comment>
+diff --git a/src/cascadia/TerminalSettingsModel/defaults.json b/src/cascadia/TerminalSettingsModel/defaults.json
+index 9d9474c..76ae003 100644
+--- a/src/cascadia/TerminalSettingsModel/defaults.json
++++ b/src/cascadia/TerminalSettingsModel/defaults.json
+@@ -538,6 +538,7 @@
+         { "command": "quit", "id": "Terminal.Quit" },
+         { "command": "restoreLastClosed", "id": "Terminal.RestoreLastClosed" },
+         { "command": "openAbout", "id": "Terminal.OpenAboutDialog" },
++        { "command": "nextWaitingPane", "id": "Terminal.NextWaitingPane" },
+         { "command": "experimental.openTasks", "id": "Terminal.OpenTasks" },
+         { "command": "quickFix", "id": "Terminal.QuickFix" },
+         { "command": { "action": "showSuggestions", "source": "all"}, "id": "Terminal.Suggestions" },
+@@ -731,6 +732,7 @@
+         { "keys": "ctrl+shift+p", "id": "Terminal.ToggleCommandPalette" },
+         { "keys": "win+sc(41)", "id": "Terminal.QuakeMode" },
+         { "keys": "alt+space", "id": "Terminal.OpenSystemMenu" },
++        { "keys": "ctrl+shift+j", "id": "Terminal.NextWaitingPane" },
+         { "keys": "ctrl+shift+period", "id": "Terminal.Suggestions" },
+ 
+         // Tab Management
