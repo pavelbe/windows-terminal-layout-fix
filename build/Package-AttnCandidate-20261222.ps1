@@ -19,7 +19,7 @@ $packageRoot = Join-Path $SourceRoot 'src\cascadia\CascadiaPackage\AppPackages\C
 $msix = Join-Path $packageRoot 'CascadiaPackage_1.25.3551.0_x64.msix'
 $xaml = Join-Path $packageRoot 'Dependencies\x64\Microsoft.UI.Xaml.2.8.appx'
 $scripts = Join-Path $SourceRoot 'build\scripts'
-$buildReceipt = Join-Path $env:LOCALAPPDATA 'TerminalLayoutFix\BuildLogs\WT-v1.25.3551.0\20261222-205135-f626e9fc2afe4385b290f88e03fb645d\build-receipt.json'
+$buildReceipt = Join-Path $env:LOCALAPPDATA 'TerminalLayoutFix\BuildLogs\WT-v1.25.3551.0\20261222-215124-50f26a7b34344b90b09c9115a23ef0ff\build-receipt.json'
 $iconVerifier = Join-Path $PSScriptRoot 'Test-EmbeddedIcon.ps1'
 $makeAppx = 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\MakeAppx.exe'
 function Assert-CleanTerminalPackage {
@@ -39,8 +39,8 @@ function Assert-CleanTerminalPackage {
 $pins = [ordered]@{
     $iconVerifier = '4230927d536f0c4872018a39137e49e1be08579bef0ee8d5c2960ff7d634a1bd'
     $ExpectedIcon = '6a0a1ab4c869add88fd38761d945563d35d4836751e2fd38c040a7329b10cade'
-    $buildReceipt = '153e57e37ecd9e309dbcc493e1b4b3363589b3bfdfa97827b9c2c6b2d63e0dbb'
-    $msix = '7383e4536fdfb0567c07ad4673e095ad23a74726fad48a7d8a47d022bed26ce1'
+    $buildReceipt = '1c1ea660117a1ac1054524e51a57144e166911659824e89decc26e1b36e1b2c3'
+    $msix = '3d811049fb5308bc734bbe9fabd99d3dc5af74d396c04666a17c12e10de983d3'
     $xaml = '0c1d46883629a75bff7881661e4bb8ac2510983f9341f35d87dc63702cb85118'
     (Join-Path $scripts 'New-UnpackagedTerminalDistribution.ps1') = 'd30bdd45862e44855f505a4339cabc2a1abcfbd1ea3a12bcef9eec10dc4fa7bd'
     (Join-Path $scripts 'Merge-TerminalAndXamlResources.ps1') = 'f1feae943935f651cd133d8126dd3ac6431a70785e1440c88fe364c207708ea3'

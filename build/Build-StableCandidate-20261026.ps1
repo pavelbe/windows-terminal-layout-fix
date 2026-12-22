@@ -39,7 +39,7 @@ $VersioningBuildNumber = [int]$VersioningTagParts[2]
 $VersioningBuildRevision = [int]$VersioningTagParts[3]
 # Product/About version embedded in the new EXE/DLL; not a path or download URL.
 # The matching packager's -Destination selects a separate portable runtime folder.
-$VersioningLocalProductVersion = "$VersioningTagVersion-local-layoutfix-attn2"
+$VersioningLocalProductVersion = "$VersioningTagVersion-local-layoutfix-attn3"
 $VersioningFeedKey = 'TerminalDependencies'
 $VersioningOverlayPropsName = 'Directory.Build.props'
 $VersioningOverlayTargetsName = 'Directory.Build.targets'
@@ -83,6 +83,10 @@ $ExpectedStatus = [ordered]@{
     'src/cascadia/TerminalSettingsModel/Resources/en-US/Resources.resw' = ' M'
     'src/cascadia/TerminalSettingsModel/Resources/ru-RU/Resources.resw' = ' M'
     'src/cascadia/TerminalSettingsModel/defaults.json' = ' M'
+    'src/cascadia/TerminalApp/TabHeaderControl.xaml' = ' M'
+    'src/cascadia/TerminalApp/TerminalTabStatus.h' = ' M'
+    'src/cascadia/TerminalApp/TerminalTabStatus.idl' = ' M'
+    'src/cascadia/UnitTests_TerminalCore/InputTest.cpp' = ' M'
     'src/cascadia/TerminalApp/ClipboardFiles.h' = '??'
     'src/cascadia/TerminalApp/ClipboardImage.h' = '??'
 }
@@ -90,8 +94,8 @@ $ExpectedStatus = [ordered]@{
 $ExpectedSourceHashes = [ordered]@{
     'res/terminal.ico' = '6a0a1ab4c869add88fd38761d945563d35d4836751e2fd38c040a7329b10cade'
     'src/cascadia/TerminalApp/AppActionHandlers.cpp' = '261283dfa69ff08e64d22eff4571a928d46f2f81b4038c6db6687ad9b29570ab'
-    'src/cascadia/TerminalApp/Tab.cpp' = '1f95e6117289f18ebbe0efffdcf6d508a1fa03d5c8493bdbc9270ecf895b9dd9'
-    'src/cascadia/TerminalApp/Tab.h' = 'fc404cbfc0d319809dee3e307c57375e2eb135e37b351d8494e82e0c9c894b10'
+    'src/cascadia/TerminalApp/Tab.cpp' = '95d43bbbf5060e4d8d94897b0abdead6360373b7df94acf19b89336e233c98e4'
+    'src/cascadia/TerminalApp/Tab.h' = 'b79490a5a980b223c5cc23d92046d982db93135a4c55782c2accd972727c52d7'
     'src/cascadia/TerminalApp/TerminalAppLib.vcxproj' = '4a0e19b3cecfa5b3918f71b01bb496757a009138e81d17d29d22a50224001611'
     'src/cascadia/TerminalApp/TerminalPage.cpp' = 'e083a907b414ef22c7ae083bf96fc2ad33abf30d4116c79be1f7fa4242c4dd95'
     'src/cascadia/TerminalApp/TerminalPage.h' = '86aebcef741b4dbacfb173ba088bb18d7b1fc47dd4518faae032a5b8937869b5'
@@ -115,6 +119,10 @@ $ExpectedSourceHashes = [ordered]@{
     'src/cascadia/TerminalSettingsModel/Resources/en-US/Resources.resw' = '6105b6afa0af9fc2ea4efe50e12949f8e16e5739c586a534cdfc901af80ea81e'
     'src/cascadia/TerminalSettingsModel/Resources/ru-RU/Resources.resw' = 'b98d2ed7f9512b952606624ba32834ef7873605049e44e824df123a18fd81c8c'
     'src/cascadia/TerminalSettingsModel/defaults.json' = 'c2807fe9d9752366fd39747c5ac98508189f2e92b933c9fdd5f6c3d4e1b462c4'
+    'src/cascadia/TerminalApp/TabHeaderControl.xaml' = '901a764e1bbb657119f61b5478b1c9416ea2b367afca897f34f623ec2e35a9df'
+    'src/cascadia/TerminalApp/TerminalTabStatus.h' = 'f102ae4e0c48910dc477046c17cecf656894d391313d812a057baf02828a0052'
+    'src/cascadia/TerminalApp/TerminalTabStatus.idl' = '0a7e47cdeb6718caf14c16b3980c0c5a621cd13ba2f2e3bd39043789ee65b9e3'
+    'src/cascadia/UnitTests_TerminalCore/InputTest.cpp' = 'ee1e6aea123fbdc281a2f94a419db5fcfd15d7e2e95850009d26baf6ffc8929c'
     'src/cascadia/TerminalApp/ClipboardFiles.h' = '1dba6eaa96eb20fc57f3cf65b7502d0f50520499a4fe0f1dcaf5c5a5bf6adbac'
     'src/cascadia/TerminalApp/ClipboardImage.h' = '2ec2f844a73792635e8800a142f5dc169cb4e74590afe8a5c192380e4ea8f5cd'
 }
@@ -1112,19 +1120,6 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $SourceRoot 'tools\OpenConsole.psm1') -Force
 [System.Environment]::CurrentDirectory = $SourceRoot
 Set-Location -LiteralPath $SourceRoot
-# InputTest::AltShiftKey resolves 'a' with VkKeyScanW, so it fails while the user types
-# in a layout without Latin letters (2026-12-22, Russian). Wait for a Latin layout.
-Add-Type -Namespace LayoutFix -Name Keyboard -MemberDefinition '
-[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr processId);
-[DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint thread);
-[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern short VkKeyScanExW(char ch, IntPtr layout);
-public static bool HasLatin() {
-    return VkKeyScanExW((char)97, GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero))) != -1;
-}'
-$waited = 0
-while (-not [LayoutFix.Keyboard]::HasLatin() -and $waited -lt 900) { Start-Sleep -Seconds 1; $waited++ }
-"Waited $waited s for a keyboard layout with Latin letters."
 $global:LASTEXITCODE = 0
 Invoke-OpenConsoleTests -Test terminalCore -Platform x64 -Configuration Release
 $testExit = $global:LASTEXITCODE

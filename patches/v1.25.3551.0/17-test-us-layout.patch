@@ -1,0 +1,17 @@
+diff --git a/src/cascadia/UnitTests_TerminalCore/InputTest.cpp b/src/cascadia/UnitTests_TerminalCore/InputTest.cpp
+index 01436fc..6078621 100644
+--- a/src/cascadia/UnitTests_TerminalCore/InputTest.cpp
++++ b/src/cascadia/UnitTests_TerminalCore/InputTest.cpp
+@@ -38,6 +38,12 @@ namespace TerminalCoreUnitTests
+     {
+         // Tests GH:637
+ 
++        // SendCharEvent() looks the character up with VkKeyScanW(), which finds no 'a' in a
++        // layout without Latin letters (Russian, Greek...). Use the US layout on this thread only.
++        const auto previousLayout = GetKeyboardLayout(0);
++        VERIFY_IS_NOT_NULL(ActivateKeyboardLayout(LoadKeyboardLayoutW(L"00000409", KLF_NOTELLSHELL), 0));
++        const auto restoreLayout = wil::scope_exit([&]() { ActivateKeyboardLayout(previousLayout, 0); });
++
+         // Verify that Alt+a generates a lowercase a on the input
+         VERIFY_ARE_EQUAL(escChar(L'a'), term.SendCharEvent(L'a', 0, ControlKeyStates::LeftAltPressed));
+ 

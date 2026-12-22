@@ -1,0 +1,161 @@
+diff --git a/src/cascadia/TerminalApp/Tab.cpp b/src/cascadia/TerminalApp/Tab.cpp
+index b80066f..afed9a1 100644
+--- a/src/cascadia/TerminalApp/Tab.cpp
++++ b/src/cascadia/TerminalApp/Tab.cpp
+@@ -27,6 +27,21 @@ namespace winrt
+ 
+ #define ASSERT_UI_THREAD() assert(TabViewItem().Dispatcher().HasThreadAccess())
+ 
++// The WCAG contrast ratio of two opaque colors, from 1 to 21.
++static double _contrastRatio(const til::color a, const til::color b)
++{
++    const auto linear = [](const uint8_t channel) {
++        const auto value = channel / 255.0;
++        return value <= 0.03928 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
++    };
++    const auto luminance = [&](const til::color c) {
++        return 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b);
++    };
++    const auto first = luminance(a);
++    const auto second = luminance(b);
++    return (std::max(first, second) + 0.05) / (std::min(first, second) + 0.05);
++}
++
+ namespace winrt::TerminalApp::implementation
+ {
+     Tab::Tab(std::shared_ptr<Pane> rootPane)
+@@ -220,6 +235,40 @@ namespace winrt::TerminalApp::implementation
+         }
+     }
+ 
++    // Method Description:
++    // - Colors the progress ring for the background it is on now. It takes the
++    //   attention color while a pane waits, the accent color otherwise, and black
++    //   or white where that color would be hard to see. A pale track shows the
++    //   rest of the circle.
++    void Tab::_UpdateProgressRingColor()
++    {
++        const auto selected = TabViewItem().IsSelected();
++        const auto background = (selected ? _selectedBackground : _deselectedBackground).value_or(_tabRowColor);
++        const auto isLight = ColorFix::GetLightness(background) >= 0.6f;
++
++        til::color wanted;
++        if (_attentionColor)
++        {
++            wanted = *_attentionColor;
++        }
++        else
++        {
++            const winrt::Windows::UI::ViewManagement::UISettings uiSettings;
++            wanted = til::color{ uiSettings.GetColorValue(isLight ? winrt::Windows::UI::ViewManagement::UIColorType::AccentDark1 :
++                                                                    winrt::Windows::UI::ViewManagement::UIColorType::AccentLight2) };
++        }
++
++        const auto readable = isLight ? til::color{ 0, 0, 0 } : til::color{ 0xFF, 0xFF, 0xFF };
++        const auto color = _contrastRatio(wanted, background) >= 4.5 ? wanted : readable;
++        if (_progressRingColor && *_progressRingColor == color)
++        {
++            return;
++        }
++        _progressRingColor = color;
++        _tabStatus.ProgressRingBrush(Media::SolidColorBrush{ static_cast<winrt::Windows::UI::Color>(color) });
++        _tabStatus.ProgressRingTrackBrush(Media::SolidColorBrush{ static_cast<winrt::Windows::UI::Color>(color.with_alpha(0x40)) });
++    }
++
+     void Tab::_SetAttentionLit(const bool lit)
+     {
+         if (_attentionLit != lit)
+@@ -471,6 +520,7 @@ namespace winrt::TerminalApp::implementation
+         }
+ 
+         _UpdateAttention();
++        _UpdateProgressRingColor();
+     }
+ 
+     // Method Description:
+@@ -1443,6 +1493,7 @@ namespace winrt::TerminalApp::implementation
+         }
+ 
+         _UpdateAttention();
++        _UpdateProgressRingColor();
+ 
+         // fire an event signaling that our taskbar progress changed.
+         TaskbarProgressChanged.raise(nullptr, nullptr);
+@@ -2603,6 +2654,10 @@ namespace winrt::TerminalApp::implementation
+             deselectedFontBrush.Color(winrt::Windows::UI::Colors::White());
+         }
+ 
++        _selectedBackground = layeredTabColor;
++        _deselectedBackground = deselectedActualColor;
++        _UpdateProgressRingColor();
++
+         // Add the empty theme dictionaries
+         const auto& tabItemThemeResources{ TabViewItem().Resources().ThemeDictionaries() };
+         ResourceDictionary lightThemeDictionary;
+@@ -2737,6 +2792,10 @@ namespace winrt::TerminalApp::implementation
+         // valid hit test target. That makes sense.
+         TabViewItem().Background(WUX::Media::SolidColorBrush{ Windows::UI::Colors::Transparent() });
+ 
++        _selectedBackground.reset();
++        _deselectedBackground.reset();
++        _UpdateProgressRingColor();
++
+         _RefreshVisualState();
+     }
+ 
+diff --git a/src/cascadia/TerminalApp/Tab.h b/src/cascadia/TerminalApp/Tab.h
+index c059cde..4d63054 100644
+--- a/src/cascadia/TerminalApp/Tab.h
++++ b/src/cascadia/TerminalApp/Tab.h
+@@ -222,6 +222,12 @@ namespace winrt::TerminalApp::implementation
+         void _UpdateAttention();
+         void _SetAttentionLit(const bool lit);
+ 
++        // Owner patch: the progress ring stays visible on a tab of any color.
++        std::optional<til::color> _selectedBackground{};
++        std::optional<til::color> _deselectedBackground{};
++        std::optional<til::color> _progressRingColor{};
++        void _UpdateProgressRingColor();
++
+         void _UpdateHeaderControlMaxWidth();
+ 
+         void _CreateContextMenu();
+diff --git a/src/cascadia/TerminalApp/TabHeaderControl.xaml b/src/cascadia/TerminalApp/TabHeaderControl.xaml
+index d44d7a0..9156d00 100644
+--- a/src/cascadia/TerminalApp/TabHeaderControl.xaml
++++ b/src/cascadia/TerminalApp/TabHeaderControl.xaml
+@@ -22,6 +22,8 @@
+                           MinWidth="0"
+                           MinHeight="0"
+                           Margin="3,0,8,0"
++                          Background="{x:Bind TabStatus.ProgressRingTrackBrush, Mode=OneWay}"
++                          Foreground="{x:Bind TabStatus.ProgressRingBrush, Mode=OneWay}"
+                           IsActive="{x:Bind TabStatus.IsProgressRingActive, Mode=OneWay}"
+                           IsIndeterminate="{x:Bind TabStatus.IsProgressRingIndeterminate, Mode=OneWay}"
+                           Visibility="{x:Bind TabStatus.IsProgressRingActive, Mode=OneWay}"
+diff --git a/src/cascadia/TerminalApp/TerminalTabStatus.h b/src/cascadia/TerminalApp/TerminalTabStatus.h
+index 8d1d015..15d8e15 100644
+--- a/src/cascadia/TerminalApp/TerminalTabStatus.h
++++ b/src/cascadia/TerminalApp/TerminalTabStatus.h
+@@ -19,6 +19,8 @@ namespace winrt::TerminalApp::implementation
+         WINRT_OBSERVABLE_PROPERTY(bool, BellIndicator, PropertyChanged.raise);
+         WINRT_OBSERVABLE_PROPERTY(bool, IsReadOnlyActive, PropertyChanged.raise);
+         WINRT_OBSERVABLE_PROPERTY(uint32_t, ProgressValue, PropertyChanged.raise);
++        WINRT_OBSERVABLE_PROPERTY(winrt::Windows::UI::Xaml::Media::Brush, ProgressRingBrush, PropertyChanged.raise, nullptr);
++        WINRT_OBSERVABLE_PROPERTY(winrt::Windows::UI::Xaml::Media::Brush, ProgressRingTrackBrush, PropertyChanged.raise, nullptr);
+         WINRT_OBSERVABLE_PROPERTY(bool, IsInputBroadcastActive, PropertyChanged.raise);
+         WINRT_OBSERVABLE_PROPERTY(winrt::Windows::UI::Color, TabColorIndicator, PropertyChanged.raise);
+     };
+diff --git a/src/cascadia/TerminalApp/TerminalTabStatus.idl b/src/cascadia/TerminalApp/TerminalTabStatus.idl
+index d5664c7..6c6c2c2 100644
+--- a/src/cascadia/TerminalApp/TerminalTabStatus.idl
++++ b/src/cascadia/TerminalApp/TerminalTabStatus.idl
+@@ -13,6 +13,8 @@ namespace TerminalApp
+         Boolean IsProgressRingIndeterminate { get; set; };
+         Boolean BellIndicator { get; set; };
+         UInt32 ProgressValue { get; set; };
++        Windows.UI.Xaml.Media.Brush ProgressRingBrush { get; set; };
++        Windows.UI.Xaml.Media.Brush ProgressRingTrackBrush { get; set; };
+         Boolean IsReadOnlyActive { get; set; };
+         Boolean IsInputBroadcastActive { get; set; };
+         Windows.UI.Color TabColorIndicator { get; set; };
