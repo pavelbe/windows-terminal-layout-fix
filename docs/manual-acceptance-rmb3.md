@@ -8,10 +8,14 @@ issue with the exact EXE path, Windows version and reproduction.
 
 ## Prerequisites
 
-- Launch the accepted runtime through the pinned shortcut **Terminal LF RMB3
-  1.25**, not through a Store package or an older recovery folder.
-- Keep the repository settings snapshot in sync:
-  `build/Test-RuntimeState.sh` must report `RESULT: PASS` for the runtime.
+- Verify the target of **Terminal LF RMB3 1.25** before launching. If the
+  original directory is missing, keep the historical result separate from
+  any new check of an extracted release.
+- Compare this build's `settings/settings.json` with the reviewed release
+  snapshot at `05ad8ff` (SHA-256
+  `20426242513f01c691e127f2f26415721260aa7dc7868a3cf9faccbb733cdeda`).
+  `build/Test-RuntimeState.sh --settings-commit 05ad8ff` is relevant only
+  if it reports this exact installation as HCA's selection.
 - Do not change `settings/settings.json` during the checks; a settings edit
   invalidates the hash comparison below.
 
@@ -25,7 +29,8 @@ issue with the exact EXE path, Windows version and reproduction.
    the same behaviour as before the patch.
 2. **Right-button image paste** (right-button patch).
    Copy a screenshot, right-click inside Claude Code, and confirm the image
-   attaches as a quoted temporary path. Repeat inside a TUI that tracks the
+   attaches as a temporary path. Quoting arrived later in patch 11.
+   Repeat inside a TUI that tracks the
    mouse (Codex or the same Claude Code session) and confirm the right button
    no longer reaches the application while the left button still does.
 3. **Left-button regression guard.**
@@ -40,8 +45,8 @@ issue with the exact EXE path, Windows version and reproduction.
    the 32px LF artwork, not a scaled-down or generic icon. Close and reopen to
    confirm the pin survives.
 6. **Settings untouched.**
-   Rerun `build/Test-RuntimeState.sh`. The settings hash must still match the
-   repository snapshot; the app must not rewrite the file during normal use.
+   Recheck the same file against the release hash above. The app must
+   preserve those bytes during normal use.
 
 ## Results
 

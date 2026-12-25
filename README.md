@@ -36,26 +36,21 @@ including an `Ubuntu` profile; review paths, profiles and keybindings for your
 machine. HCA commands in the later maintenance notes are optional local tooling,
 not a prerequisite for running the portable EXE.
 
-**Current runtime check (2026-11-06):** the daily runtime on this PC is
-`WT-Layout-Fix-1.25.2733.0-lf-menu3` — the accepted `rmb3` build plus the three
-menu patches and the generalized Explorer target
-([record](docs/menu-candidate-20261106.md)); the 1.25.1912.0
-recovery folders are not present. Inside a Windows Terminal session, HCA follows
-the current portable runtime (`lf-menu3`). Outside Terminal, channel
-`layout-fix` selects the same
-`WT-Layout-Fix-1.25.2733.0-lf-menu3\terminal-1.25.2733.0` runtime; the resolver,
-its test and the HCA runbook were updated together on 2026-11-06. The public
-`layout-fix.2` and pre-release `layout-fix.3` archives do not include the menu
-patches. The owner passed the manual acceptance for `rmb3` on 2026-11-03
-[docs/manual-acceptance-rmb3.md](docs/manual-acceptance-rmb3.md); runtime and
-settings drift is checked by `build/Test-RuntimeState.sh`. The published
-`layout-fix.3` record and its remaining checks are in
-[docs/release-layout-fix.3.md](docs/release-layout-fix.3.md).
+**Runtime and recovery (2026-12-26).** The daily baseline is `lf-menu3`
+([menu record](docs/menu-candidate-20261106.md)). HCA uses the current portable
+build inside Terminal. Outside Terminal the `layout-fix` channel uses the
+last usable build recorded by `wt`, with `lf-menu3` as the last resort.
+See [settings verification](#обновление-резервной-копии) before comparing
+two different builds. The [published recovery ZIP](docs/release-layout-fix.3.md)
+contains the [accepted rmb3 build](docs/manual-acceptance-rmb3.md).
+Its seven patches predate the menu, paste parity and attention changes.
 
-**Attention candidate (2026-12-23, awaiting owner acceptance):** `lf-attn5` on
-`v1.25.3551.0` makes a tab that waits for its user blink, frames the waiting pane,
-adds Ctrl+Shift+J to go to it and Ctrl+Alt+J to open it from any program
-([record](docs/attn-candidate-20261222.md)).
+**Attention candidates.** [lf-attn5](docs/attn-candidate-20261222.md) on
+`v1.25.3551.0` highlights waiting tabs and panes. Ctrl+Shift+J cycles through
+them and Ctrl+Alt+J opens a waiting pane from another program.
+[lf-attn6](docs/attn-candidate-20261226.md) reduces repeated pane scans,
+corrects the progress ring contrast and handles Explorer profile shortcuts
+by GUID or name. Owner acceptance remains open. Neither is a public release.
 
 **Owner-tested clipboard candidate:** `paste1` adds quoted screenshot paths,
 per-pane broadcast paste boundaries and the original-tab binding across async
@@ -81,7 +76,7 @@ with shortcut **Terminal LF RMB3 1.25** and the reviewed settings.
 
 The owner ran the earlier `-rmb` build of the same patch and confirmed that a
 screenshot pasted with the right button now attaches in Claude Code. `-rmb3`
-keeps the same behaviour with the drag guard added, and the owner has it open.
+kept the same behaviour with the drag guard added.
 A `-rmb2` variant that also took the primary button was built and rejected: it
 made every TUI widget unclickable. `-rmb` and `-rmb2` were removed together
 with their shortcuts. The `-lf-diag2` runtime folder is no longer installed; its
@@ -106,8 +101,8 @@ adds bounded local records of ConPTY process starts, launch failures and exits.
 The square LF icon is unchanged. Build, 56 Terminal Core tests and four isolated
 native split/exit scenarios passed. The same lifecycle test failed on the old
 binary because its events were not persisted. The recorded local delivery was a
-runtime folder and **Terminal LF Diagnostics 1.25** shortcut, without a ZIP; see
-the current runtime check for the later state. This does not change
+runtime folder and **Terminal LF Diagnostics 1.25** shortcut, without a ZIP.
+This does not change
 `closeOnExit` or establish the cause of the owner's intermittent split failure.
 See [diagnosis, log location, limits and build evidence](docs/connection-diagnostics-20261029.md).
 
@@ -184,8 +179,7 @@ is identified above; recovery acceptance alone does not switch HCA routing. At
 that time both installations and the immutable `layout-fix.1` archive remained
 intact. On 2026-11-06 the accepted daily runtime is
 `WT-Layout-Fix-1.25.2733.0-lf-menu3`; `WT-Layout-Fix-1.25.2733.0-lf-rmb3` stays
-installed as rollback, and the 1.25.1912.0 folders are absent. The HCA resolver
-targets `lf-menu3`.
+installed as rollback, and the 1.25.1912.0 folders are absent. At that date HCA targeted `lf-menu3`.
 
 Release check, 2026-10-27: Stable `v1.25.2733.0` and Preview `v1.26.2734.0`
 were the newest published versions in their channels. This is a dated check,
@@ -301,12 +295,13 @@ Inside Terminal, `wt-doctor` should report channel `current-portable` with the
 launcher of the build in use; outside Terminal it reports channel `layout-fix`
 with the launcher of the build used last. A new build needs no HCA edit, see
 [UPDATING section 7](UPDATING.md#7-переключить-запуск-и-оставить-откат). Launch the accepted
-`lf-menu3` build through its pinned shortcut **Terminal LF Menu 1.25**;
-**Terminal LF RMB3 1.25** remains the rollback. A project without a count
+`lf-menu3` build through its pinned shortcut **Terminal LF Menu 1.25**.
+Keep the previous working folder for rollback. The historical RMB3 shortcut
+is usable only if its target still exists. A project without a count
 opens one new single-pane tab in the most recently active window of this build.
 An explicit count enables splitting; named presets retain their layouts.
-No Windows/WSL restart is needed. If the build is missing, HCA fails instead
-of switching silently to installed Preview or Stable.
+No Windows/WSL restart is needed. If neither the stored build nor the last resort is usable, HCA reports an
+error. It does not silently select Preview or Stable.
 
 A separate workaround fixed Cyrillic duplication in Codex 0.154.0:
 `CODEX_TUI_DISABLE_KEYBOARD_ENHANCEMENT=1 codex`. Current HCA applies it to
@@ -384,7 +379,7 @@ Patch order depends on the base:
   1. [layout-fix.patch](patches/layout-fix.patch), source `a34eea7`;
   2. [clipboard-image-paste.patch](patches/clipboard-image-paste.patch), source `2d4c28b`;
   3. [clipboard-files-paste.patch](patches/clipboard-files-paste.patch), the incremental multi-file fix.
-- Current Stable 1.25.2733.0 candidate adds, in order:
+- Stable 1.25.2733.0 adds, in order:
   4. [preserve-runtime-tab-color.patch](patches/preserve-runtime-tab-color.patch);
   5. [connection-lifecycle-diagnostics.patch](patches/connection-lifecycle-diagnostics.patch);
   6. [suppress-exit-notice-on-auto-close.patch](patches/suppress-exit-notice-on-auto-close.patch);
@@ -425,7 +420,8 @@ Patch order depends on the base:
      upstream clang-format to the lifecycle logger without changing its tokens.
      In the separate `paste3` candidate.
 
-The exact current pins, source hashes and patch status are in
+For the current `v1.25.3551.0` source use the separate [numbered patches](patches/v1.25.3551.0)
+01–20 and the square icon. The exact pins and source hashes are in
 [build/Build-StableCandidate-20261026.ps1](build/Build-StableCandidate-20261026.ps1)
 and [UPDATING.md](UPDATING.md). Do not apply the later patches to the published
 1.25.1912.0 archive without an explicit port and a new build.
@@ -512,16 +508,16 @@ folder as the build working without freezes with 50 terminals. The owner also
 reports everything checked and working; the explicit per-feature screenshot/text
 receipt remains from the preceding candidate. No instrumented 50-tab timings or
 full UI regression are claimed. `layout-fix.2` preserves the accepted runtime
-and current JSON without recompilation. Its shortcut was pinned; HCA then
-selected the older installation at the owner's request. The current runtime
-check above records the later migration to `rmb3`.
+and its September JSON without recompilation. Its shortcut was pinned. HCA
+then selected the older installation at the owner's request. The later
+`layout-fix.3` archive contains `rmb3` and its own November snapshot.
 
 <a id="рабочие-настройки"></a>
 ## Working settings
 
 | Setting | Behavior |
 | --- | --- |
-| Default profile | Ubuntu, `wsl.exe -d Ubuntu`, directory `~` |
+| Default profile | Ubuntu, `wsl.exe -d Ubuntu -u pavelbe`, directory `~`. Adjust the user and icon path for your PC. |
 | `firstWindowPreference` | `persistedLayoutAndContent`: layout and output |
 | `windowingBehavior` | `useAnyExisting`: reuse a window |
 | Font | Cascadia Code 11, ClearType |
@@ -534,6 +530,7 @@ check above records the later migration to `rmb3`.
 | `Ctrl+N` | New default-profile (Ubuntu) tab, like **+** |
 | `Ctrl+Enter`, `Shift+Enter` | `User.AgentNewline`: send LF (`\n`) to the application |
 | `Alt+G` / `Alt+П` | `User.AgentCompact`: send `ESC+g` in both EN/RU layouts; Claude binds `/compact`, HCA handles it for interactive Codex |
+| `Alt+0` | `User.OpenExplorerHere` selects the Terminal folder profile by GUID. Direct folder opening by GUID needs patch 20. |
 | `Ctrl+Alt+J` | `User.ShowWaitingPane`: from any program, open the pane that waits (`lf-attn5`; the argument `waitingPane` needs patch 18) |
 | `Ctrl+Shift+F`, `Ctrl+Shift+P` | Standard search and command palette |
 
@@ -571,10 +568,10 @@ Save work and finish agents first. Panes/output restore; live programs do not.
 <a id="исходный-код-и-границы-проверки"></a>
 ## Source and verification boundaries
 
-- Published archive upstream: [microsoft/terminal, v1.25.1912.0](https://github.com/microsoft/terminal/tree/v1.25.1912.0).
-- Published archive base: `1cea42d433253d95c4487a3037db48197b5e72f4`.
-- Current candidate upstream: `v1.25.2733.0`, commit
-  `dc8ae365847d41f62d1ebca93815bb00959bc12f`.
+- Published `layout-fix.2` base: [v1.25.1912.0](https://github.com/microsoft/terminal/tree/v1.25.1912.0),
+  `1cea42d433253d95c4487a3037db48197b5e72f4`.
+- Published `layout-fix.3` base: `v1.25.2733.0`, `dc8ae365847d41f62d1ebca93815bb00959bc12f`.
+- Current `lf-attn6` recipe: `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
 - Original local patch commit: `a34eea7b524f7516c68014a14bb94e215520e0fc`.
 - [Full patch](patches/layout-fix.patch) changes three files: `TerminalPage.cpp`,
   `TerminalPage.h`, `TermControl.cpp`.
@@ -591,25 +588,18 @@ Save work and finish agents first. Panes/output restore; live programs do not.
   regression remain unperformed. Cyrillic duplication occurred in both builds;
   HCA's accepted workaround above is independent of the Terminal binary patch.
 
-To recover `layout-fix.2` source, obtain `v1.25.1912.0` at the exact base above
-and apply the first three patches. For published `layout-fix.3`, use
-`v1.25.2733.0` (`dc8ae365…`) and the first seven patches. For the current candidate, use
-`v1.25.2733.0` (`dc8ae365…`) and the ordered thirteen-patch chain above for `paste3`
-(first twelve for `paste2`, first eleven for `paste1`, first ten for `lf-menu2`
-and `lf-menu3`). Check and
-apply patches with `git apply --check` / `git apply`, then follow that tag's
-build guide. A clean rebuild from this recovery kit has not been performed; use
-the tested binary release ZIP for quick recovery.
+For `layout-fix.2` apply the first three unnumbered patches to its base.
+For `layout-fix.3` use the first seven on its own base. On that same base,
+`lf-menu3` uses ten, `paste1` eleven, `paste2` twelve and `paste3` thirteen.
+For the original paste builds take patches 9 and 10 from `aac43eb`. The two
+files now in the tree gained named Explorer targets on November 6.
+For `lf-attn5` and `lf-attn6` use the newer base and numbered patches
+01–19 or 01–20 respectively. Include the reviewed square icon for branded
+builds. See [UPDATING.md](UPDATING.md) for the exact order and checks.
 
-Current native checkout for Stable `v1.25.2733.0`:
-`C:\Users\Pavel\Source\terminal-v1.25.2733.0`
-(`/mnt/c/Users/Pavel/Source/terminal-v1.25.2733.0` from WSL), containing the C++
-source now prepared for `paste3`; the earlier `lf-menu2` and `lf-menu3`
-receipts retain their original source hashes. The older
-`C:\Users\Pavel\Projects\terminal-layout-fix` checkout remains historical.
-This recovery repository is separate: `~/Projects/windows-terminal-layout-fix`.
-Inspect Git in the selected checkout before work; the saved build receipt does
-not prove that checkout is currently clean.
+The native checkout used for the current recipe is
+`C:\Users\Pavel\Source\terminal-v1.25.3551.0`. Inspect its actual Git status
+before work. This repository contains the recovery kit.
 
 `build/original-build-receipt.json` is unchanged; its settings hash belongs to
 the test configuration **before** daily-use setup. `build/recovery-manifest.json`
@@ -619,46 +609,29 @@ not the current Git `settings/settings.json`.
 <a id="обновление-резервной-копии"></a>
 ## Updating the recovery copy
 
-Accepted runtime configuration on this PC:
-`%LOCALAPPDATA%\Programs\WT-Layout-Fix-1.25.2733.0-lf-menu3\terminal-1.25.2733.0\settings\settings.json`.
-On 2026-11-06 it matched the reviewed repository snapshot; SHA-256
-`94089b4422f452f73112ffa767aa4a96df7d874a426f198405187df435ed62af`. It adds two
-new-tab-menu profiles after a `separator` entry: `Explorer: Terminal folder`
-(GUID `{caa37a69-2b95-4277-8f08-1064a3fef5a2}`, `"commandline":
-"explorer.exe"`) and `Explorer: This PC` (GUID
-`{e6846116-99a8-4ff8-8c16-d515fd910ee0}`, `"commandline": "explorer.exe
-shell:MyComputerFolder"`). Default keybindings cover profile indexes 0–8 only,
-so `Ctrl+Shift+9` labels the terminal-folder profile (index 8) through
-`Terminal.OpenNewTabProfile8`; index 9 needs the explicit
-`Terminal.OpenNewTabProfile9` action bound to `Alt+0` (owner-verified
-2026-11-06; `Ctrl+Shift+0` and `Ctrl+Alt+0` never reached the window, so any
-change of that chord needs a manual check). Only a build with the menu patches opens these folders
-without a pane; on an unpatched build the same profiles start panes around a
-GUI process. The published archives keep the settings
-snapshot they were packaged with. The
-published
-`layout-fix.2` settings path under `WT-Layout-Fix-1.25.1912.0-clipboard-files-test`
-is historical; that runtime is not installed on this PC.
+The tracked snapshot targets attention builds. Its `Alt+0` action names the
+Terminal folder profile by GUID. The [older menu checklist](docs/menu-candidate-20261106.md)
+describes the bindings tested in November, including the former index-based
+shortcut for This PC. The last reviewed snapshot before adding
+`User.ShowWaitingPane` is `dc65185`. Older menu builds lack the waiting-pane
+action. Compare against the intended revision before restoring settings.
 
-The reviewed snapshot was originally synchronized on 2026-09-19, including
-automatic URL detection, newline bindings, Ctrl+N/Ctrl+W and disabled Kitty mode
-for Ubuntu. After later changes review only this JSON first: it may contain
-personal paths and command lines. Buffers, runtime state and authentication stay
-out of Git.
-
-On 2026-11-13, `Alt+G/П` was added to both the snapshot and live settings.
-Other live settings differ from the snapshot, including profiles, menu entries
-and utility keybindings. Review those differences before restoring the full
-snapshot to the current WSL.
-
-In WSL, from this repository root, after reviewing the changes:
+From this repository in WSL, inspect the HCA selection without recording a
+new launch. The default compares the selected JSON byte for byte with the
+working snapshot and reports drift even for an intentional version difference.
+The second command checks the older menu configuration explicitly.
 
 ```bash
-cp /mnt/c/Users/Pavel/AppData/Local/Programs/WT-Layout-Fix-1.25.2733.0-lf-menu3/terminal-1.25.2733.0/settings/settings.json settings/settings.json
-python3 -m json.tool settings/settings.json > /dev/null
-cmp settings/settings.json /mnt/c/Users/Pavel/AppData/Local/Programs/WT-Layout-Fix-1.25.2733.0-lf-menu3/terminal-1.25.2733.0/settings/settings.json
-rtk proxy git diff -- settings/settings.json
+build/Test-RuntimeState.sh
+build/Test-RuntimeState.sh --settings-commit dc65185
 ```
+
+To refresh the snapshot, identify the exact running build first. Compare
+only its `settings/settings.json` with the tracked file, including command lines,
+personal paths, profile GUIDs and keybindings. After review, copy only that
+file, validate with `python3 -m json.tool settings/settings.json > /dev/null`,
+compare the bytes with `cmp` and inspect `git diff -- settings/settings.json`.
+Keep buffers, state, logs, backups and credentials private.
 
 A settings snapshot needs no EXE rebuild or new ZIP. If live JSON already
 matches, do not copy or commit it again. Editing instructions also needs no new

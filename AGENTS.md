@@ -15,9 +15,10 @@ HCA owns `wt` and AI commands; read the
   daily candidate is `lf-menu3` with the three menu patches. Read README.md for
   the runtime and patch order. Source identity and original hashes in
   build/original-build-receipt.json are historical; do not overwrite them.
-- The current build recipe pins the separate `paste3` source, not the daily
-  `lf-menu3` binary. Read docs/paste-candidate-20261103.md for its delivered
-  runtime, evidence and pending manual acceptance.
+- The build recipe pins `lf-attn6` on `v1.25.3551.0` with numbered patches
+  01–20 and the square icon. Read docs/attn-candidate-20261226.md for evidence
+  and pending manual acceptance. Keep earlier candidate records historical.
+  Run build/Test-PatchChain.py against the pinned tag before rebuilding.
 - Inside Terminal HCA follows the current portable runtime; outside, channel
   `layout-fix` selects the build where `wt` was used last and `lf-menu3` without
   a record (owner request 2026-12-22). A new build needs no routing edit.
@@ -25,7 +26,7 @@ HCA owns `wt` and AI commands; read the
   Keep both historical receipts and published assets unchanged. A new archive
   needs its own versioned manifest measured from the exact packaged bytes;
   hash equality never proves a fresh Windows smoke.
-- settings/settings.json is the reviewed daily configuration. Never copy the
+- settings/settings.json is the reviewed attention configuration. Never copy the
   live settings directory wholesale: state.json, buffer_*.txt, elevated_*.txt,
   dumps, traces and backups contain session data and must stay outside Git/releases.
 - A settings-only change needs a reviewed JSON diff and byte comparison, not a

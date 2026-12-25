@@ -10,7 +10,18 @@ For a source change, read [UPDATING.md](UPDATING.md), apply the ordered patches
 against the exact upstream SHA and run the relevant upstream tests. Report
 build results and actual manual UI coverage separately. Keep existing releases,
 receipts and the working installation unchanged. For packaging changes, run
-`pwsh -NoProfile -File build/Test-PackageClipboardCandidate.ps1`.
+`pwsh -NoProfile -File build/Test-PackageClipboardCandidate.ps1` with all
+`Package-*.ps1` recipes and `PackagePreflight.ps1` in the same folder.
+The offline tests exercise clean and contaminated layouts and packages.
+
+From the kit root on Linux or WSL, run `build/Test-ReleaseArchive.sh` for
+ZIP verification and `build/Test-RuntimeStateFixtures.sh` for HCA selection.
+Both use temporary synthetic data. See [UPDATING.md](UPDATING.md) for the
+patch replay and focused C++ checks. On Windows, compile
+`build/paste-barrier-smoke.cpp` instead of `paste-runtime-fixture.cpp` with
+the same MSVC flags and libraries as `Test-PasteRuntime.ps1`. Run the result
+in an empty scratch directory. The smoke substitutes a clock and clipboard
+sink to cover timeout, rejection and success without touching the clipboard.
 
 ## Working with Microsoft upstream
 

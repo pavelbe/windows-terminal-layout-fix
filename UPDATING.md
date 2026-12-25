@@ -1,13 +1,10 @@
 # Updating Windows Terminal and porting our patches
 
-**2026-12-23:** the newest local candidate is `lf-attn5` on `v1.25.3551.0`; its
-patches are the numbered set in `patches/v1.25.3551.0`, and the build recipe now
-pins that source state. See [the candidate record](docs/attn-candidate-20261222.md).
-The `paste3` notes below describe the previous candidate.
-
-This is the procedure for the next upgrade. The current recipe builds the
-separate Stable `v1.25.2733.0` `paste3` candidate; its build, delivery and pending
-acceptance are in [the candidate record](docs/paste-candidate-20261103.md).
+**2026-12-26.** The current recipe targets [lf-attn6](docs/attn-candidate-20261226.md)
+on `v1.25.3551.0`. Use the numbered patches in `patches/v1.25.3551.0`
+in order, followed by the square icon. Earlier results for
+[lf-attn5](docs/attn-candidate-20261222.md) and [paste3](docs/paste-candidate-20261103.md)
+apply to those builds only.
 The first Stable build evidence remains in [the dated report](docs/upgrade-20261026.md).
 [README.md](README.md) owns the
 current runtime and recovery status. Obtain Microsoft's source separately;
@@ -28,8 +25,8 @@ current-version claims. See the [dated candidate report](docs/upgrade-20261026.m
 Read-only discovery:
 
 ```bash
-rtk-run -- gh api 'repos/microsoft/terminal/releases?per_page=10' --jq '.[] | [.tag_name, .prerelease, .published_at] | @tsv'
-rtk-run -- gh issue view 11522 --repo microsoft/terminal --comments
+gh api 'repos/microsoft/terminal/releases?per_page=10' --jq '.[] | [.tag_name, .prerelease, .published_at] | @tsv'
+gh issue view 11522 --repo microsoft/terminal --comments
 ```
 
 First test an **official unpatched x64 unpackaged ZIP** beside the working build.
@@ -49,17 +46,17 @@ See [Microsoft distribution types](https://learn.microsoft.com/en-us/windows/ter
 ## 2. Preserve the working installation
 
 Save the current JSON and review its diff as described in README.
-On 2026-11-06 the daily runtime on this PC is
+On 2026-11-06 the daily runtime on this PC was
 `WT-Layout-Fix-1.25.2733.0-lf-menu3` — the accepted `rmb3` build plus the three
-menu patches; its `settings/settings.json` matches the
+menu patches. Its settings then matched the
 repository snapshot. The earlier `WT-Layout-Fix-1.25.1912.0`,
 `WT-Layout-Fix-1.25.1912.0-clipboard-files-test`,
 `WT-Layout-Fix-1.25.1912.0-tab-color-test` and
 `WT-Layout-Fix-1.25.2733.0-lf-diag2` folders are not installed; their
 receipts and the published `layout-fix.2` archive remain historical evidence.
 Do not overwrite or delete the accepted `lf-menu3` runtime during candidate
-preparation; `WT-Layout-Fix-1.25.2733.0-lf-rmb3` stays installed as rollback,
-and `lf-menu2` remains from the previous acceptance.
+preparation. Verify the actual rollback folder and shortcut before a switch.
+Historical receipts for `rmb3` and `lf-menu2` do not establish that they are still installed.
 Inside a Windows Terminal session, HCA follows the current portable
 runtime. Outside Terminal, the `layout-fix` fallback selects the build where
 `wt` was used last, and `lf-menu3` without such a record (2026-12-22).
@@ -80,23 +77,25 @@ distribution. Close working windows only in the owner-approved transition window
 
 Previous `layout-fix.2` archive base: `v1.25.1912.0`,
 SHA `1cea42d433253d95c4487a3037db48197b5e72f4`.
-Published `layout-fix.3` and current candidate base: Stable `v1.25.2733.0`, commit
+Published `layout-fix.3` base: Stable `v1.25.2733.0`, commit
 `dc8ae365847d41f62d1ebca93815bb00959bc12f`.
 [patches/layout-fix.patch](patches/layout-fix.patch) comes from source commit
 `a34eea7b524f7516c68014a14bb94e215520e0fc`.
 It is a C++ source diff; **it cannot be applied to an EXE or MSIX**. Port and
 re-check it against the selected tag; a clean apply does not prove semantics.
 
-Choose an exact release tag in WSL. This example uses the current candidate;
-for published `layout-fix.3`, use the same base and only the first seven patches.
-Recovering `layout-fix.2` instead requires the historical 1.25.1912.0 tag and
-the first three patches. Keep the Windows/MSBuild checkout on NTFS, for example
-`C:\Users\Pavel\Source`, rather than a UNC path.
+Current `lf-attn6` base: `v1.25.3551.0`, commit
+`b0ed9a1e1dbf715edf6f9188882cea3901037a51`. Use patches 01–20 on this tag.
+For `lf-attn5` stop at 19. For the two published archives use their own
+bases above and the first seven (`layout-fix.3`) or three (`layout-fix.2`)
+unnumbered patches from README. Use an NTFS checkout for MSBuild.
+
+From the recovery repository in WSL:
 
 ```bash
-wt_tag='v1.25.2733.0'
+wt_tag='v1.25.3551.0'
 wt_source="/mnt/c/Users/Pavel/Source/terminal-$wt_tag"
-wt_patch='/home/pavelbe/Projects/windows-terminal-layout-fix/patches/layout-fix.patch'
+wt_patch="$PWD/patches/$wt_tag/01-layout-fix.patch"
 ```
 
 Use a new, nonexistent destination, not an old checkout:
@@ -111,11 +110,11 @@ source/tag variables with verified **literal paths/tags**
 and set the source working directory. Continue as separate commands:
 
 ```bash
-rtk proxy git -C "$wt_source" rev-parse HEAD
-rtk proxy git -C "$wt_source" describe --tags --exact-match
-rtk proxy git -C "$wt_source" status --short
+git -C "$wt_source" rev-parse HEAD
+git -C "$wt_source" describe --tags --exact-match
+git -C "$wt_source" status --short
 git -C "$wt_source" submodule update --init --recursive
-rtk proxy git -C "$wt_source" apply --check "$wt_patch"
+git -C "$wt_source" apply --check "$wt_patch"
 ```
 
 Match HEAD to the selected tag's commit; release API `target_commitish: main`
@@ -130,9 +129,22 @@ is not a pinned SHA. The tree must be clean before patch checking.
 Apply **only after a successful forward check and context review**:
 
 ```bash
-rtk proxy git -C "$wt_source" apply "$wt_patch"
-rtk proxy git -C "$wt_source" diff --check
-rtk proxy git -C "$wt_source" diff --stat
+git -C "$wt_source" apply "$wt_patch"
+git -C "$wt_source" -c core.whitespace=cr-at-eol diff --check
+git -C "$wt_source" diff --stat
+```
+
+Repeat the check, review and application for each remaining patch in numeric
+order. Copy `assets/terminal-lf-square.ico` to `res/terminal.ico` in the prepared
+checkout. Validate the entire series against a temporary Git index and the
+recipe's source hashes. The first test uses the tagged commit irrespective of
+working files. The second compiles selected logic from the prepared files with
+synthetic inputs using a C++20 compiler. The Windows build plan then verifies
+the actual checkout.
+
+```bash
+python3 -I build/Test-PatchChain.py "$wt_source"
+python3 -I build/Test-Attention.py "$wt_source"
 ```
 
 Do not force incompatibility with `--reject`, whitespace ignoring or automatic
@@ -212,33 +224,29 @@ is only a pointer; requirements can change. The original base documents
 PowerShell 7+, VS 2022 Desktop C++, UWP/v143 tools and Windows SDK 22621;
 tests need the .NET Framework Targeting Pack. See the
 [base README](https://github.com/microsoft/terminal/blob/v1.25.1912.0/README.md).
-For the pinned Stable `v1.25.2733.0` candidate, see the dated report for the
-selected VS 2026 Build Tools installation and its receipt.
+The current recipe uses VS 2026 Build Tools and Windows SDK 26100.
+The earlier 1.25.2733.0 installation is documented in the dated report.
 
 Do not treat old receipt versions as a new release's requirements.
 Record actual VS/MSBuild/MSVC/SDK/NuGet versions and submodule SHAs.
 Do not upgrade dependencies beyond the tag's requirements merely to make it build.
 
-Open **Windows PowerShell 7 (`pwsh.exe`)** in the checkout.
-This recipe assumes `OpenConsole.slnx`; adapt it from the selected build scripts
-if the layout changes. This documentation edit did not execute a rebuild.
+Use PowerShell 7 on Windows. The [pinned recipe](build/Build-StableCandidate-20261026.ps1)
+verifies the exact source status and hashes before writing build outputs.
+Start with its read-only plan from the reviewed local copy described below.
+Run the second command only for an intentional build after the plan succeeds.
 
 ```powershell
-$ErrorActionPreference = 'Stop'
-Set-Location 'C:\Users\Pavel\Source\terminal-v1.25.2733.0' # selected checkout
-Import-Module .\tools\OpenConsole.psm1
-Set-MsBuildDevEnvironment
-& .\dep\nuget\nuget.exe restore .\OpenConsole.slnx
-if ($LASTEXITCODE -ne 0) { throw 'Solution restore failed' }
-& .\dep\nuget\nuget.exe restore .\dep\nuget\packages.config
-if ($LASTEXITCODE -ne 0) { throw 'Shared packages restore failed' }
-& msbuild.exe .\OpenConsole.slnx /t:Terminal\CascadiaPackage /p:Configuration=Release /p:Platform=x64 /p:AppxPackageSigningEnabled=false /m:2 /bl:terminal-release-x64.binlog
-if ($LASTEXITCODE -ne 0) { throw 'Terminal build failed' }
+.\Build-StableCandidate-20261026.ps1
+.\Build-StableCandidate-20261026.ps1 -Run
 ```
 
-Restore commands are separate because the
-[selected tag's helper](https://github.com/microsoft/terminal/blob/v1.25.2733.0/tools/OpenConsole.psm1)
-calls NuGet multiple times before MSBuild; an early failure must survive.
+For this tag restore `src\cascadia\CascadiaPackage\CascadiaPackage.wapproj`
+with `-SolutionDirectory` pointing to the checkout, then restore
+`dep\nuget\packages.config` separately. A full solution restore includes WPF
+samples whose reference packs were missing from the feed. Keep
+`OpenConsole.slnx` as the MSBuild input and target `Terminal\CascadiaPackage`.
+The recipe checks both NuGet exits and pins the versioning inputs.
 Building CascadiaPackage does not execute unit tests. Build/run the appropriate
 TerminalApp/Control/Settings Model tests from the chosen tag and record each exit.
 Missing dependencies or unexecuted tests are `NOT RUN`.
@@ -248,12 +256,16 @@ Keep dependent phases sequential: clone, submodule update, tag verification and
 patch checks; then the two NuGet restores, package build, selected test-project
 build, tests and any packaging. There is no machine-global heavy lock. Preserve
 each phase exit and do not run concurrent MSBuild commands that write to the
-same checkout's `bin` or `obj` directories. For the pinned Stable
-`v1.25.2733.0` candidate, [build/Build-StableCandidate-20261026.ps1](build/Build-StableCandidate-20261026.ps1)
-checks the prepared source by tag, patch status and hashes; its default is a
-read-only plan. The current recipe also requires the [square LF icon overlay](assets/README.md)
-at `res/terminal.ico`, the lifecycle diagnostic patch, the exit-notice
-suppression patch and the terminal-owned right-button patch. The prepared
+same checkout's `bin` or `obj` directories. For `v1.25.3551.0` use the
+[square LF icon overlay](assets/README.md) at `res/terminal.ico`.
+The numbered patches include the layout, clipboard, diagnostics and menu
+changes, followed by attention, keyboard layout test and summon changes.
+Patch 20 corrects the Explorer shortcut and progress indicator and reduces
+work for unchanged lists of waiting panes.
+
+### Earlier candidates on 1.25.2733.0
+
+The prepared
 [utility-menu patch](patches/utility-menu-below-separator.patch),
 [explorer-profile patch](patches/explorer-profile-opens-folder.patch) and
 [explorer-profile shortcut patch](patches/explorer-profile-shortcut.patch) are
@@ -265,29 +277,35 @@ the running build's folder and an argument opens that target — both from the
 menu item and from its generated keyboard shortcut.
 The first
 unbranded build's frozen recipe and receipts remain historical evidence.
-`$ExpectedStatus`/`$ExpectedSourceHashes` now describe the `paste3` source state
-(`TerminalPage.cpp` `382b1cfb…`, `AppActionHandlers.cpp` `d6ae2b20…`) and
-include `ConptyConnection.h/.idl`, `TerminalPaneContent.h/.cpp` and
-`ControlInteractivity.cpp`; re-pin them from the exact tree after any further
-source change. The product suffix is `local-layoutfix-paste3`, distinct from
-the earlier menu build's `rmb3` label. `paste2` adds
+The earlier `paste3` recipe used `local-layoutfix-paste3`.
+`paste2` adds
 `patches/diagnostic-build-version.patch` after `paste1`: the connection project
 passes `ProductStringVersion` into the logger at compilation, so no version-file
 read is added to connection start. Its project file and source are pinned too.
 `paste3` then applies
 `patches/diagnostic-format.patch`, a whitespace-only logger correction.
+Preserve the CRLF context of `TerminalConnection.vcxproj` in patch 12.
+For the November 3 paste builds use patches 9 and 10 from `aac43eb`.
+The November 6 revision `71579c7` added named Explorer targets. To replay
+both source variants with a local copy of tag `v1.25.2733.0` and the kit's
+Git history, set `wt_source_2733` to that upstream repository's absolute
+path and run this command from the recovery repository.
+
+```bash
+python3 -I build/Test-PatchChain.py --legacy "${wt_source_2733:?Set the local Terminal repository path}"
+```
+
 The `lf-menu2` run `20261103-200344…`
 and the `lf-menu3` run `20261106-103811…` passed the package build
 and Terminal Core tests; the `rmb3` run `20261101-112434…` is the
 pre-menu fallback.
 The earlier diag2 run is the pre-right-button fallback.
 
-`$VersioningLocalProductVersion` is embedded Product/About metadata, not an
-installation path or download URL. The numeric file/package version remains
-`1.25.2733.0`; the suffix identifies the downstream source variant. Packaging
-chooses the output folder through `-Destination`. Keep the existing `lf-menu3`
-runtime intact and deliver `paste3` to a separate `lf-paste3` folder, as recorded
-in [the candidate record](docs/paste-candidate-20261103.md).
+### Current recipe and output
+
+`$VersioningLocalProductVersion` identifies the EXE and DLL as
+`1.25.3551.0-local-layoutfix-attn6`. The numeric package version is
+`1.25.3551.0`. Use a new destination and keep the existing builds intact.
 
 `-Run` performs the two restores, Release/x64 CascadiaPackage build, Terminal
 Core test-project build and tagged `terminalCore` unit tests, with `/m:2` and
@@ -310,8 +328,7 @@ must come from **the same build**. Do not overlay old DLLs on a new release.
 
 Owner delivery preference (2026-10-28): provide the complete ready runtime
 directory, direct EXE link and shortcut. Do not create ZIP deliverables for
-ordinary local builds. The archive recipe below documents the previous build;
-future local packaging must use a verified directory output. Creating a public
+ordinary local builds. Use a verified directory output. Creating a public
 release archive remains a separate explicitly requested task.
 `build/Package-MenuCandidate3-20261106.ps1` is the current `lf-menu3` packager
 and pins that build receipt, MSIX, XAML dependency and upstream helpers;
@@ -321,52 +338,25 @@ earlier `build/Package-Rmb3Candidate-20261101.ps1` is the pre-menu fallback, and
 pre-right-button fallback. Rebind pins from the exact build before packaging a
 different run.
 
-For the current `paste3` source/build, use
-`build/Package-PasteCandidate3-20261103.ps1`. It also pins and runs
-`build/Test-EmbeddedIcon.ps1` against the packaged EXE and reviewed square ICO;
-all frames and languages in primary icon group 101 must match before a package
-receipt is written. Earlier paste recipes retain their original run pins.
-All three check MSIX entries for a `settings` directory before any destination or
-extraction writes. Preserve the older recipes and rebind a new recipe to each
-new build. Current build/package proof and pending manual checks:
-[paste candidate](docs/paste-candidate-20261103.md).
+For the [current candidate](docs/attn-candidate-20261226.md), use
+[Package-AttnCandidate-20261226.ps1](build/Package-AttnCandidate-20261226.ps1). Keep
+`PackagePreflight.ps1` and `Test-EmbeddedIcon.ps1` beside the pinned package
+script. Supply the reviewed square ICO through `-ExpectedIcon` if the original
+directory structure is unavailable. Select exact MSIX and XAML AppX inputs from the
+same build. Never pick the first match. Use the read-only plan first. `-Run`
+reserves a new directory, unpacks the verified MSIX, invokes the pinned
+upstream distribution helper with `-TerminalLayout`, verifies icon group 101
+and records the inventory. Only then add the reviewed settings separately.
+See [shortcut guidance](assets/README.md).
 
-The base provides
-[New-UnpackagedTerminalDistribution.ps1](https://github.com/microsoft/terminal/blob/v1.25.2733.0/build/scripts/New-UnpackagedTerminalDistribution.ps1).
-Recheck parameters in the new tag. For AppX packaging, select exact paths to
-**your freshly built** Terminal MSIX/AppX and the matching Microsoft.UI.Xaml
-x64 AppX dependency; never select the first file found.
+Every package recipe runs [the shared check](build/PackagePreflight.ps1)
+before extraction or destination creation. It checks both the Terminal MSIX
+and XAML dependency for private data. Do not call the upstream ZIP helper
+directly. Rebind a new recipe to a new run instead of changing historical
+input hashes. The paste recipes and `Package-AttnCandidate-20261222.ps1`
+remain tied to their own builds.
 
-For the current lf-menu3 build,
-[`build/Package-MenuCandidate3-20261106.ps1`](build/Package-MenuCandidate3-20261106.ps1)
-pins the build receipt, MSIX, XAML dependency and three upstream packaging
-helpers. Its default verifies inputs and prints a plan; `-Run` packages into
-the supplied new `-Destination` and records a package receipt. It refuses an
-existing destination, including one appearing after preflight. These pins
-describe one build, not arbitrary future rebuilds: verify and rebind new
-artifacts before changing them. Package validation/extraction and copying
-reviewed settings are separate steps below. For the new direct-EXE shortcut,
-follow [the LF icon guide](assets/README.md); pinning does not change HCA routing.
-
-```powershell
-& {
-    if ($PSVersionTable.PSVersion -lt [version]'7.4') { throw 'Use PowerShell 7.4+ for this packaging recipe' }
-    $ErrorActionPreference = 'Stop'
-    $PSNativeCommandUseErrorActionPreference = $true
-    $terminalPackage = Read-Host 'Full path to the newly built Terminal .msix/.appx'
-    $xamlPackage = Read-Host 'Full path to matching Microsoft.UI.Xaml x64 .appx'
-    $makeAppx = Read-Host 'Full path to MakeAppx.exe from the selected Windows SDK'
-    $staging = Read-Host 'New empty staging directory outside the live installation'
-    if (Test-Path -LiteralPath $staging) { throw 'Use a new staging directory' }
-    $result = @(& .\build\scripts\New-UnpackagedTerminalDistribution.ps1 -TerminalAppX $terminalPackage -XamlAppX $xamlPackage -MakeAppxPath $makeAppx -Destination $staging -PortableMode)
-    if ($result.Count -ne 1 -or $result[0] -isnot [System.IO.FileInfo] -or $result[0].Extension -ne '.zip' -or $result[0].Length -le 0) {
-        throw 'Packaging did not return one nonempty ZIP; do not use partial output'
-    }
-    $result[0]
-}
-```
-
-Native-error propagation is mandatory and scoped to this scriptblock, without
+Native-error propagation is mandatory and scoped to the package script, without
 changing the PowerShell profile. In the base chain, `Merge-PriFiles.ps1` does
 not check `MakePri.exe new`; a later successful tar can hide its failure.
 Checking only `$LASTEXITCODE` after the outer script sees the last native exit,
@@ -399,8 +389,12 @@ do not rename or overwrite the old installation.
 For a checkout with restored dependencies, use
 [build/Test-ClipboardImage.ps1](build/Test-ClipboardImage.ps1) and
 [build/Package-ClipboardCandidate.ps1](build/Package-ClipboardCandidate.ps1).
-Copy both scripts and `build/clipboard-image-smoke.cpp` to one local Windows
-directory. The test compiles the **production headers from SourceRoot**, including
+Copy those scripts, `build/PackagePreflight.ps1` and
+`build/clipboard-image-smoke.cpp` to one local Windows directory.
+The current header smoke requires patch 11 for `quotePath` and `framePaste`.
+For the earlier three- or seven-patch builds use the historical test script
+and C++ witness from commit `ef3e101`.
+The test compiles the **production headers from SourceRoot**, including
 CF_HDROP enumeration. It does not change the clipboard. Optional `-ReadClipboard`
 reads the current bitmap and retains a local PNG; no bitmap means failure.
 
@@ -410,18 +404,18 @@ Use a new output directory on local NTFS; the helper sets both PowerShell's
 location and the process working directory there before entering the VS shell.
 This also prevents `cmd.exe` from inheriting a WSL UNC working directory.
 
-For the Stable `v1.25.2733.0` source with VS 2026 Build Tools, pass its install
+For the current `v1.25.3551.0` source with VS 2026 Build Tools, pass its install
 path explicitly:
 
 ```powershell
-.\Test-ClipboardImage.ps1 -SourceRoot 'C:\Users\Pavel\Source\terminal-v1.25.2733.0' -OutputDirectory 'C:\Users\Pavel\AppData\Local\TerminalLayoutFix\ClipboardSmoke\WT-v1.25.2733.0-new' -VsInstallPath 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools'
+.\Test-ClipboardImage.ps1 -SourceRoot 'C:\Users\Pavel\Source\terminal-v1.25.3551.0' -OutputDirectory 'C:\Users\Pavel\AppData\Local\TerminalLayoutFix\ClipboardSmoke\WT-v1.25.3551.0-new' -VsInstallPath 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools'
 ```
 
-The 2026-10-27 header smoke passed against this source without `-ReadClipboard`;
+The 2026-10-27 header smoke passed against an earlier 1.25.2733.0 source without `-ReadClipboard`;
 the exact log and result are in the [dated report](docs/upgrade-20261026.md).
 
-For that Stable candidate, package the fresh MSIX through the official helper
-in section 5. The older `Package-ClipboardCandidate.ps1` recipe below consumes
+Package a fresh MSIX through the verified recipe in section 5.
+The older `Package-ClipboardCandidate.ps1` recipe below consumes
 an F5 layout prepared by `_WTPrepareUnpackagedLayoutForRun`; the CLI package
 build alone does not produce its `_xaml` directory and merged resources.
 

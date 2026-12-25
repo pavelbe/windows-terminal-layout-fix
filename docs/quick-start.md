@@ -4,9 +4,9 @@ Five-minute recovery with a portable build: no installer, no administrator
 rights, no change to an existing Windows Terminal installation.
 
 This guide uses the published `layout-fix.3` archive. The maintainer's accepted
-daily `lf-menu3` and delivered `paste1`/`paste2`/`paste3` candidates are separate
-local builds;
-see [current runtime status](../README.md)
+daily `lf-menu3`, paste and [attention candidates](attn-candidate-20261226.md)
+are separate local builds.
+See [current runtime status](../README.md)
 and [paste candidate evidence and acceptance](paste-candidate-20261103.md).
 `paste3` has automated runtime smoke evidence; its owner acceptance remains
 pending. These candidates are not release downloads.
@@ -41,7 +41,7 @@ python3 build/release_archive.py verify \
 
 ## 3. Run
 
-Extract the ZIP anywhere and start `WindowsTerminal.exe` from the extracted
+Extract the verified ZIP into a new empty directory and start `WindowsTerminal.exe` from the extracted
 `WT-Layout-Fix-1.25.2733.0-layout-fix.3` folder. A shortcut can target that
 exact EXE. Nothing is installed or registered; deleting the folder removes the
 build.
