@@ -24,13 +24,13 @@ been run. This archive does not include the three menu patches; the local
 | Package receipt | `build/package-receipt-layout-fix.3.json` |
 | Verification | `release_archive.py verify` → PASS on 2026-11-03 |
 
-The packaged runtime also exists locally under
+The recorded local runtime path on 2026-11-03 was
 `%LOCALAPPDATA%\Programs\WT-Layout-Fix-1.25.2733.0-layout-fix.3\WT-Layout-Fix-1.25.2733.0-layout-fix.3`
 with its `package-receipt.json`. Steps 1–5, 7 and 8 are done for this archive;
 step 6 is partial (packaged-folder smoke passed 2026-11-03, fresh extraction
 smoke not run).
 
-## What the release would contain
+## Published contents
 
 - Upstream Stable `v1.25.2733.0`, commit `dc8ae365847d41f62d1ebca93815bb00959bc12f`.
 - The seven-patch chain listed in README: layout, clipboard image, clipboard
@@ -42,7 +42,7 @@ smoke not run).
   56/56, owner manual acceptance passed 2026-11-03
   ([checklist](manual-acceptance-rmb3.md)).
 
-Proposed names:
+Published names follow.
 
 | Item | Value |
 | --- | --- |
@@ -52,37 +52,32 @@ Proposed names:
 | Manifest | `build/recovery-manifest-layout-fix.3.json` |
 | Release receipt | `build/release-receipt-layout-fix.3.json` |
 
-## Steps (run only on explicit request)
+## Historical procedure and verification
 
-1. **Package the accepted build — no rebuild.**
-   `build/Package-Rmb3Candidate-20261101.ps1` pins the `rmb3` build receipt,
-   MSIX, XAML dependency and upstream helpers. Run its plan first, then `-Run`
-   with a new destination. Existing destinations are refused by design.
-2. **Settings and root name.** Copy the reviewed `settings/settings.json` into
-   the packaged runtime and verify its SHA-256 against the repository snapshot.
-   Rename the runtime folder to the archive root above; name changes are safe
-   before the archive is measured.
-3. **Archive.** Zip the runtime folder at the release root and write the
-   `.sha256` file. Never include session state, buffers, dumps, traces or
-   backups.
-4. **Manifest from the exact packaged bytes.**
+1. **Build identity.** `build/Package-Rmb3Candidate-20261101.ps1` records
+   the input pins for that build. Its paths are historical.
+2. **Settings.** The exact reviewed JSON is available as
+   `git show 05ad8ff:settings/settings.json`. Today's attention snapshot
+   differs. Never replace the settings or manifest of this release.
+3. **Package receipt.** The candidate receipt hash in the release record
+   measures the original Windows CRLF bytes. Git stores LF. To reproduce
+   that hash in memory without modifying the receipt:
 
    ```bash
-   python3 build/release_archive.py manifest \
-     WT-Layout-Fix-1.25.2733.0-layout-fix.3-win-x64.zip \
-     --tag v1.25.2733.0-layout-fix.3 \
-     --root WT-Layout-Fix-1.25.2733.0-layout-fix.3 \
-     --release-receipt build/release-receipt-layout-fix.3.json \
-     --upstream-tag v1.25.2733.0 \
-     --upstream-commit dc8ae365847d41f62d1ebca93815bb00959bc12f \
-     --source-commit <exact source commit from the rmb3 build receipt> \
-     --proof 'Exact allowlist, packaged-byte hashes, reviewed settings equality' \
-     --reviewed-settings settings/settings.json \
-     --out build/recovery-manifest-layout-fix.3.json
+   python3 -I - <<'PY'
+   import hashlib, json, pathlib
+   release = json.loads(pathlib.Path("build/release-receipt-layout-fix.3.json").read_text())
+   receipt = release["candidateReceipt"]
+   raw = pathlib.Path(receipt["path"]).read_bytes()
+   original = raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+   assert hashlib.sha256(original).hexdigest() == receipt["sha256"]
+   PY
    ```
 
-   The tool refuses live session state and any settings file other than the
-   reviewed snapshot.
+4. **Manifest.** The existing manifest describes the published ZIP. For a
+   separately authorized new archive use a fresh filename, the matching
+   reviewed JSON and its own receipt. `release_archive.py manifest` rejects
+   existing output paths and private session entries.
 5. **Verify the archive against the manifest.**
 
    ```bash

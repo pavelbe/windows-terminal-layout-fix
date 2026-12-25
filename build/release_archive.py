@@ -11,70 +11,76 @@ identical to the reviewed repository file.
 """
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
+import stat
 import sys
 import zipfile
 
 SESSION_STATE_PATTERNS = ("state.json", "buffer_*.txt", "elevated_*.txt")
-SESSION_STATE_SUFFIXES = (".bak", ".dmp", ".etl", ".log")
+SESSION_STATE_SUFFIXES = (".bak", ".dmp", ".etl", ".log", ".binlog")
 
 
-def sha256_file(path):
+def sha256_stream(handle):
     digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
+    for chunk in iter(lambda: handle.read(1 << 20), b""):
+        digest.update(chunk)
     return digest.hexdigest()
 
 
-def session_state_entries(names):
-    """Return archive entries that look like live session state."""
-    import fnmatch
+def checked_members(bundle, root):
+    """Check every Windows destination before decompressing any payload."""
+    members = {}
+    destinations = {}
+    for info in bundle.infolist():
+        name = info.orig_filename.replace("\\", "/")
+        is_dir = name.endswith("/")
+        parts = (name[:-1] if is_dir else name).split("/")
+        if parts[0] != root or (len(parts) == 1 and not is_dir):
+            raise ValueError(f"archive entry outside the expected root {root}: {name!r}")
+        if any(not part or part.endswith((" ", ".")) or
+               any(ord(c) < 32 or c in '<>:"|?*' for c in part) for part in parts):
+            raise ValueError(f"unsafe archive path: {name!r}")
+        if stat.S_ISLNK(info.external_attr >> 16) or (is_dir and info.file_size):
+            raise ValueError(f"unexpected archive entry type: {name!r}")
 
-    hits = []
-    for name in names:
-        parts = name.replace("\\", "/").split("/")
-        base = parts[-1]
-        parent = parts[-2] if len(parts) > 1 else ""
-        if parent == "settings" and base != "settings.json":
-            hits.append(name)
-            continue
-        if any(fnmatch.fnmatchcase(base, pattern) for pattern in SESSION_STATE_PATTERNS):
-            hits.append(name)
-            continue
-        if base.lower().endswith(SESSION_STATE_SUFFIXES):
-            hits.append(name)
-    return hits
+        relative = "/".join(parts[1:])
+        key = tuple(part.casefold() for part in parts[1:])
+        if key in destinations:
+            raise ValueError(f"duplicate archive path: {name!r}")
+        destinations[key] = is_dir
+        if not is_dir:
+            members[relative] = info
+
+        base = parts[-1].casefold()
+        allowed_settings = "settings" if is_dir else "settings/settings.json"
+        if (("settings" in key and relative != allowed_settings)
+                or base.endswith(SESSION_STATE_SUFFIXES)
+                or any(fnmatch.fnmatchcase(base, pattern) for pattern in SESSION_STATE_PATTERNS)):
+            raise ValueError(f"archive carries live session state under {name!r}")
+
+    # Sorting by components puts the first descendant immediately after its
+    # parent, without materializing every prefix of deeply nested names.
+    ordered = sorted(destinations)
+    for parent, child in zip(ordered, ordered[1:]):
+        if not destinations[parent] and child[:len(parent)] == parent:
+            raise ValueError("archive uses the same path for a file and directory")
+    for required in (".portable", "WindowsTerminal.exe", "settings/settings.json"):
+        if required not in members:
+            raise ValueError(f"archive has no {required}")
+    return members
 
 
-def archive_entries(archive):
-    """Return (name, size, sha256) for every file entry."""
-    entries = {}
-    with zipfile.ZipFile(archive) as bundle:
-        for info in bundle.infolist():
-            if info.is_dir():
-                continue
-            digest = hashlib.sha256()
+def archive_entries(handle, root):
+    with zipfile.ZipFile(handle) as bundle:
+        members = checked_members(bundle, root)
+        files = {}
+        for name, info in members.items():
             with bundle.open(info) as member:
-                for chunk in iter(lambda: member.read(1 << 20), b""):
-                    digest.update(chunk)
-            entries[info.filename] = {"size": info.file_size, "sha256": digest.hexdigest()}
-    return entries
-
-
-def relative_files(entries, root):
-    root_prefix = root.rstrip("/") + "/"
-    files = {}
-    outside = []
-    for name, meta in entries.items():
-        normalized = name.replace("\\", "/")
-        if not normalized.startswith(root_prefix):
-            outside.append(name)
-            continue
-        files[normalized[len(root_prefix):]] = meta
-    return files, outside
+                files[name] = {"size": info.file_size, "sha256": sha256_stream(member)}
+        return files
 
 
 def fail(message):
@@ -83,19 +89,19 @@ def fail(message):
 
 
 def cmd_manifest(args):
-    entries = archive_entries(args.archive)
-    state = session_state_entries(entries)
-    if state:
-        return fail(f"archive carries live session state under {state[0]}")
-    files, outside = relative_files(entries, args.root)
-    if outside:
-        return fail(f"archive entry outside the expected root {args.root}: {outside[0]}")
-    if not files:
-        return fail(f"archive has no files under {args.root}")
-    settings = files.get("settings/settings.json")
-    if settings is None:
-        return fail("archive has no settings/settings.json")
-    reviewed = sha256_file(args.reviewed_settings)
+    if os.path.lexists(args.out):
+        return fail(f"manifest already exists: {args.out}")
+    with open(args.archive, "rb") as handle:
+        initial = os.fstat(handle.fileno())
+        files = archive_entries(handle, args.root)
+        handle.seek(0)
+        digest = sha256_stream(handle)
+        final = os.fstat(handle.fileno())
+        if (initial.st_size, initial.st_mtime_ns) != (final.st_size, final.st_mtime_ns):
+            return fail("archive changed while generating manifest")
+    settings = files["settings/settings.json"]
+    with open(args.reviewed_settings, "rb") as handle:
+        reviewed = sha256_stream(handle)
     if settings["sha256"] != reviewed:
         return fail(
             "settings/settings.json differs from the reviewed repository snapshot "
@@ -106,8 +112,8 @@ def cmd_manifest(args):
         "releaseTag": args.tag,
         "archive": {
             "name": os.path.basename(args.archive),
-            "sha256": sha256_file(args.archive),
-            "size": os.path.getsize(args.archive),
+            "sha256": digest,
+            "size": initial.st_size,
             "root": args.root,
         },
         "releaseReceipt": args.release_receipt,
@@ -117,7 +123,7 @@ def cmd_manifest(args):
         "proof": args.proof,
         "files": dict(sorted(files.items())),
     }
-    with open(args.out, "w", encoding="utf-8", newline="\n") as handle:
+    with open(args.out, "x", encoding="utf-8", newline="\n") as handle:
         json.dump(manifest, handle, indent=2, ensure_ascii=False)
         handle.write("\n")
     print(f"PASS  wrote {args.out}: {len(files)} files, archive sha256 {manifest['archive']['sha256']}")
@@ -138,15 +144,15 @@ def cmd_verify(args):
             failures += 1
 
     archive = manifest["archive"]
-    actual_sha = sha256_file(args.archive)
-    check(actual_sha == archive["sha256"], f"archive sha256 matches manifest ({actual_sha[:16]}...)")
-    check(os.path.getsize(args.archive) == archive["size"], "archive size matches manifest")
-
-    entries = archive_entries(args.archive)
-    state = session_state_entries(entries)
-    check(not state, "archive carries no live session state")
-    files, outside = relative_files(entries, archive["root"])
-    check(not outside, f"every archive entry is under {archive['root']}")
+    with open(args.archive, "rb") as handle:
+        if os.fstat(handle.fileno()).st_size != archive["size"]:
+            return fail("archive size mismatched")
+        actual_sha = sha256_stream(handle)
+        if actual_sha != archive["sha256"]:
+            return fail(f"archive sha256 mismatched ({actual_sha[:16]}...)")
+        print("PASS  archive size and sha256 match manifest")
+        files = archive_entries(handle, archive["root"])
+    print("PASS  archive paths and session state checked")
 
     expected = manifest["files"]
     missing = sorted(set(expected) - set(files))
@@ -191,7 +197,10 @@ def main(argv=None):
     verify.set_defaults(func=cmd_verify)
 
     args = parser.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, RuntimeError) as error:
+        return fail(str(error))
 
 
 if __name__ == "__main__":
