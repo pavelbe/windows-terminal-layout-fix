@@ -1,5 +1,5 @@
 diff --git a/src/cascadia/WindowsTerminal/IslandWindow.cpp b/src/cascadia/WindowsTerminal/IslandWindow.cpp
-index 9e2658fb75fb93dac0ca00be05495fb700effd60..b189c54eccdaf9ade4a26658818d012c375d16b5 100644
+index e627bd44957545a58fbe09d0d132f6467c5bd572..dc394706e31cba34d4cbd2e86adc7e5141d6c5f4 100644
 --- a/src/cascadia/WindowsTerminal/IslandWindow.cpp
 +++ b/src/cascadia/WindowsTerminal/IslandWindow.cpp
 @@ -1433,7 +1433,8 @@ void IslandWindow::_globalActivateWindow(const uint32_t dropdownDuration,

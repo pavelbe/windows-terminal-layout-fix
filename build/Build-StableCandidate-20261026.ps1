@@ -39,7 +39,7 @@ $VersioningBuildNumber = [int]$VersioningTagParts[2]
 $VersioningBuildRevision = [int]$VersioningTagParts[3]
 # Product/About version embedded in the new EXE/DLL; not a path or download URL.
 # The matching packager's -Destination selects a separate portable runtime folder.
-$VersioningLocalProductVersion = "$VersioningTagVersion-local-layoutfix-attn5"
+$VersioningLocalProductVersion = "$VersioningTagVersion-local-layoutfix-attn6"
 $VersioningFeedKey = 'TerminalDependencies'
 $VersioningOverlayPropsName = 'Directory.Build.props'
 $VersioningOverlayTargetsName = 'Directory.Build.targets'
@@ -102,8 +102,8 @@ $ExpectedStatus = [ordered]@{
 
 $ExpectedSourceHashes = [ordered]@{
     'res/terminal.ico' = '6a0a1ab4c869add88fd38761d945563d35d4836751e2fd38c040a7329b10cade'
-    'src/cascadia/TerminalApp/AppActionHandlers.cpp' = '819d866315c5910e8d6f5b422cbd69ec776e2a7badd9f764cc56fdcc65df80f6'
-    'src/cascadia/TerminalApp/Tab.cpp' = '7c77943db8b1e5d11dc154057525803195a77380eab6a3f4eb2ce7606b0cd26b'
+    'src/cascadia/TerminalApp/AppActionHandlers.cpp' = '6a089366a91fd1afae90f1a31573047320bc7924a58d0c80d0ef699b28b4962b'
+    'src/cascadia/TerminalApp/Tab.cpp' = '1c855800c004a4810f06d0358757b534fec1940bda03a56b9ed278b08edb9062'
     'src/cascadia/TerminalApp/Tab.h' = '7a54796edb32a59c3d33a17e9a83398fc5c61ae0b73d758633181ccf9fab9c77'
     'src/cascadia/TerminalApp/TerminalAppLib.vcxproj' = '4a0e19b3cecfa5b3918f71b01bb496757a009138e81d17d29d22a50224001611'
     'src/cascadia/TerminalApp/TerminalPage.cpp' = 'e083a907b414ef22c7ae083bf96fc2ad33abf30d4116c79be1f7fa4242c4dd95'
@@ -420,7 +420,7 @@ $Plan = [ordered]@{
         'Resolve a Vcpkg root no longer than 80 characters; reuse the validated local cache or seed it from an explicit successful receipt before any remote clone'
         'Run bootstrap-vcpkg.bat only when the selected short-path root lacks vcpkg.exe'
         'Install the tag-pipeline Microsoft.Windows.Terminal.Versioning package in a unique short-path user-local directory, verify its SHA-256, and evaluate the tag-derived version properties without running Setup.ps1 or changing source-root Directory.Build files'
-        'Restore OpenConsole.slnx with dep\nuget\nuget.exe'
+        "Restore $PackageRestoreTarget with dep\nuget\nuget.exe -SolutionDirectory $SourceRoot"
         'Restore dep\nuget\packages.config with dep\nuget\nuget.exe'
         'Back up and invalidate only a recognized stale generated Release appx manifest after restore; fail closed for any unrecognized manifest'
         'Build OpenConsole.slnx target Terminal\CascadiaPackage, Release/x64, WindowsTerminalBranding=Release, tag-derived manifest/file versions, unsigned, /m:2'
@@ -1138,7 +1138,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $SourceRoot 'tools\OpenConsole.psm1') -Force
 [System.Environment]::CurrentDirectory = $SourceRoot
 Set-Location -LiteralPath $SourceRoot
-$global:LASTEXITCODE = 0
+$global:LASTEXITCODE = $null
 Invoke-OpenConsoleTests -Test terminalCore -Platform x64 -Configuration Release
 $testExit = $global:LASTEXITCODE
 if ($null -eq $testExit) { throw 'The tagged test helper did not leave a native test exit code.' }

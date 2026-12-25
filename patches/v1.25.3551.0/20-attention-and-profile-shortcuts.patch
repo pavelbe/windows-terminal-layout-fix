@@ -1,0 +1,114 @@
+diff --git a/src/cascadia/TerminalApp/AppActionHandlers.cpp b/src/cascadia/TerminalApp/AppActionHandlers.cpp
+--- a/src/cascadia/TerminalApp/AppActionHandlers.cpp
++++ b/src/cascadia/TerminalApp/AppActionHandlers.cpp
+@@ -516,10 +516,11 @@
+             // than a tab, so its generated shortcut does not flash a pane.
+             if (const auto& terminalArgs{ realArgs.ContentArgs().try_as<NewTerminalArgs>() })
+             {
+-                if (const auto index{ terminalArgs.ProfileIndex() })
++                // Respect command overrides. The profile may be a name, GUID or index.
++                if (terminalArgs.Commandline().empty() && (terminalArgs.ProfileIndex() || !terminalArgs.Profile().empty()))
+                 {
+-                    const auto profile{ _settings.ActiveProfiles().GetAt(gsl::narrow<uint32_t>(index.Value())) };
+-                    if (const auto explorerTarget{ _ExplorerTarget(profile.Commandline()) })
++                    const auto profile{ _settings.GetProfileForArgs(terminalArgs) };
++                    if (const auto explorerTarget{ profile ? _ExplorerTarget(profile.Commandline()) : std::nullopt })
+                     {
+                         const auto folder{ explorerTarget->empty() ? std::filesystem::path{ wil::GetModuleFileNameW<std::wstring>(nullptr) }.parent_path().wstring() : *explorerTarget };
+                         ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+diff --git a/src/cascadia/TerminalApp/Tab.cpp b/src/cascadia/TerminalApp/Tab.cpp
+--- a/src/cascadia/TerminalApp/Tab.cpp
++++ b/src/cascadia/TerminalApp/Tab.cpp
+@@ -27,8 +27,8 @@
+ 
+ #define ASSERT_UI_THREAD() assert(TabViewItem().Dispatcher().HasThreadAccess())
+ 
+-// The WCAG contrast ratio of two opaque colors, from 1 to 21.
+-static double _contrastRatio(const til::color a, const til::color b)
++// Use the requested color if its WCAG contrast ratio reaches 4.5.
++static til::color _ringColor(const til::color wanted, const til::color background)
+ {
+     const auto linear = [](const uint8_t channel) {
+         const auto value = channel / 255.0;
+@@ -37,9 +37,14 @@
+     const auto luminance = [&](const til::color c) {
+         return 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b);
+     };
+-    const auto first = luminance(a);
+-    const auto second = luminance(b);
+-    return (std::max(first, second) + 0.05) / (std::min(first, second) + 0.05);
++    const auto fg = luminance(wanted) + 0.05;
++    const auto bg = luminance(background) + 0.05;
++    if (std::max(fg, bg) >= 4.5 * std::min(fg, bg))
++    {
++        return wanted;
++    }
++    // Choose the higher contrast of black (bg / 0.05) and white (1.05 / bg).
++    return bg * bg >= 1.05 * 0.05 ? til::color{ 0, 0, 0 } : til::color{ 0xFF, 0xFF, 0xFF };
+ }
+ 
+ namespace winrt::TerminalApp::implementation
+@@ -157,12 +162,17 @@
+     void Tab::_UpdateAttention()
+     {
+         std::vector<std::pair<uint32_t, uint64_t>> waiting;
++        waiting.reserve(_waitingPanes.size());
++        auto hasError = false;
+         if (_rootPane)
+         {
+             _rootPane->WalkTree([&](const auto& pane) {
+-                if (pane->IsWaitingForUser())
+-                {
+-                    waiting.emplace_back(pane->Id().value_or(std::numeric_limits<uint32_t>::max()), pane->GetContent().TaskbarState());
++                const auto content{ pane->GetContent() };
++                const auto state = content ? content.TaskbarState() : 0;
++                if (state == 2 || state == 4)
++                {
++                    waiting.emplace_back(pane->Id().value_or(std::numeric_limits<uint32_t>::max()), state);
++                    hasError = hasError || state == 2;
+                 }
+             });
+         }
+@@ -170,15 +180,11 @@
+         // Applications repeat their progress state. Only a pane that was not
+         // waiting before, or an error after a pause, is a new signal.
+         auto newSignal = false;
+-        auto hasError = false;
+-        for (const auto& pane : waiting)
+-        {
+-            newSignal = newSignal || std::find(_waitingPanes.begin(), _waitingPanes.end(), pane) == _waitingPanes.end();
+-            hasError = hasError || pane.second == 2;
+-        }
+-
+         if (waiting != _waitingPanes)
+         {
++            newSignal = std::any_of(waiting.begin(), waiting.end(), [&](const auto& pane) {
++                return std::find(_waitingPanes.begin(), _waitingPanes.end(), pane) == _waitingPanes.end();
++            });
+             _waitingPanes = std::move(waiting);
+             if (_rootPane)
+             {
+@@ -244,7 +250,6 @@
+     {
+         const auto selected = TabViewItem().IsSelected();
+         const auto background = (selected ? _selectedBackground : _deselectedBackground).value_or(_tabRowColor);
+-        const auto isLight = ColorFix::GetLightness(background) >= 0.6f;
+ 
+         til::color wanted;
+         if (_attentionColor)
+@@ -253,13 +258,13 @@
+         }
+         else
+         {
++            const auto isLight = ColorFix::GetLightness(background) >= 0.6f;
+             const winrt::Windows::UI::ViewManagement::UISettings uiSettings;
+             wanted = til::color{ uiSettings.GetColorValue(isLight ? winrt::Windows::UI::ViewManagement::UIColorType::AccentDark1 :
+                                                                     winrt::Windows::UI::ViewManagement::UIColorType::AccentLight2) };
+         }
+ 
+-        const auto readable = isLight ? til::color{ 0, 0, 0 } : til::color{ 0xFF, 0xFF, 0xFF };
+-        const auto color = _contrastRatio(wanted, background) >= 4.5 ? wanted : readable;
++        const auto color = _ringColor(wanted, background);
+         if (_progressRingColor && *_progressRingColor == color)
+         {
+             return;
