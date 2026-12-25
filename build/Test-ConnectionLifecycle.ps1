@@ -7,7 +7,10 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
 Set-StrictMode -Version Latest
-$exe = Join-Path $TerminalRoot 'WindowsTerminal.exe'
+# Resolve once before comparing process paths or changing the working directory.
+$TerminalRoot = (Resolve-Path -LiteralPath $TerminalRoot).ProviderPath
+$EvidenceDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($EvidenceDirectory)
+$exe = (Resolve-Path -LiteralPath (Join-Path $TerminalRoot 'WindowsTerminal.exe')).ProviderPath
 if (!(Test-Path -LiteralPath (Join-Path $TerminalRoot '.portable') -PathType Leaf)) {
     throw 'Fixture runtime requires its adjacent .portable marker before any writes or launches.'
 }
@@ -17,8 +20,8 @@ if ([string]::IsNullOrWhiteSpace($expectedBuildVersion)) { throw 'Missing connec
 if (Get-Process WindowsTerminal -ErrorAction SilentlyContinue | Where-Object Path -EQ $exe) {
     throw 'Use an isolated, inactive test runtime.'
 }
-if (Test-Path $EvidenceDirectory) { throw 'Use a new evidence directory.' }
-$settings = Get-Content (Join-Path $TerminalRoot 'settings\settings.json') -Raw | ConvertFrom-Json
+if (Test-Path -LiteralPath $EvidenceDirectory) { throw 'Use a new evidence directory.' }
+$settings = Get-Content -LiteralPath (Join-Path $TerminalRoot 'settings\settings.json') -Raw | ConvertFrom-Json
 if ($settings.defaultProfile -ne '{6f3ef6ab-cde4-478c-b5ca-6844c23e65b5}' -or
     $settings.firstWindowPreference -ne 'defaultProfile' -or
     $settings.windowingBehavior -ne 'useNew' -or $settings.profiles.defaults.closeOnExit -ne 'graceful') {
@@ -74,11 +77,11 @@ foreach ($name in @('success', 'failure', 'immediate-failure')) {
     $argsLine = '-w new new-tab --title LF-LIFECYCLE-TEST --suppressApplicationTitle powershell.exe -NoProfile -File "{0}" -Gate "{1}" -Ready "{2}" -ExitCode 0 ; split-pane -H --title LF-EXIT-{5} --suppressApplicationTitle powershell.exe -NoProfile -File "{0}" -Gate "{3}" -Ready "{4}" -ExitCode {5}' -f $fixture, $anchorGate, $anchorReady, $splitGate, $splitReady, $code
     $process = Start-Process -FilePath $exe -ArgumentList $argsLine -PassThru
     try {
-        Wait-For { (Test-Path $anchorReady) -and (Test-Path $splitReady) } 'both real ConPTY children ready'
+        Wait-For { (Test-Path -LiteralPath $anchorReady) -and (Test-Path -LiteralPath $splitReady) } 'both real ConPTY children ready'
         $process.Refresh()
         if ($process.Path -ne $exe) { throw 'Unexpected process identity.' }
         Wait-For { @(Get-Documents $process).Count -eq 2 } 'two split terminal documents'
-        $session = (Get-Content $splitReady -Raw).Trim()
+        $session = (Get-Content -LiteralPath $splitReady -Raw).Trim()
         if ($session -notmatch '^[0-9a-fA-F-]{36}$') { throw 'Missing WT_SESSION fixture identity.' }
         [IO.File]::WriteAllText($splitGate, '')
         $expectedCount = if ($code -eq 0) { 1 } else { 2 }
@@ -98,7 +101,7 @@ foreach ($name in @('success', 'failure', 'immediate-failure')) {
         $log = Join-Path $env:LOCALAPPDATA 'TerminalLayoutFix\Diagnostics\connection-events.log'
         $logged = $false
         $versionMatches = $false
-        if (Test-Path $log) {
+        if (Test-Path -LiteralPath $log) {
             $events = @(Get-Content $log | Where-Object { $_.Contains(" session={$session} ") })
             $logged = $events.Count -eq 2 -and $events[0] -match 'event=started code=0 ' -and
                 $events[0] -notmatch 'child=0 ' -and $events[1] -match "event=exited code=$code "
@@ -114,7 +117,7 @@ foreach ($name in @('success', 'failure', 'immediate-failure')) {
     }
 }
 $log = Join-Path $env:LOCALAPPDATA 'TerminalLayoutFix\Diagnostics\connection-events.log'
-$priorLines = if (Test-Path $log) { @(Get-Content $log).Count } else { 0 }
+$priorLines = if (Test-Path -LiteralPath $log) { @(Get-Content $log).Count } else { 0 }
 $process = Start-Process -FilePath $exe -ArgumentList '-w new new-tab --title LF-LAUNCH-FAILURE --suppressApplicationTitle lf-missing-executable-218b8566.exe' -PassThru
 try {
     Wait-For {
@@ -129,7 +132,7 @@ try {
         return $false
     } 'failed launch remains visible with file-not-found HRESULT'
     $events = @()
-    if (Test-Path $log) { $events = @(Get-Content $log | Select-Object -Skip $priorLines | Where-Object { $_ -match " pid=$($process.Id) " }) }
+    if (Test-Path -LiteralPath $log) { $events = @(Get-Content $log | Select-Object -Skip $priorLines | Where-Object { $_ -match " pid=$($process.Id) " }) }
     $logged = $events.Count -eq 1 -and $events[0] -match 'event=launch-failed code=2147942402 '
     $versionMatches = $events.Count -eq 1 -and $events[0].Contains(" build=$expectedBuildVersion ")
     $results += [ordered]@{ name = 'launch-failure'; exitCode = '0x80070002'; documents = 1; terminalPid = $process.Id; expectedBuildVersion = $expectedBuildVersion; loggedInOrder = $logged; buildVersionMatches = $versionMatches }
@@ -137,7 +140,7 @@ try {
 finally {
     Stop-FixtureProcess $process
 }
-$results | ConvertTo-Json | Set-Content (Join-Path $EvidenceDirectory 'result.json')
+$results | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $EvidenceDirectory 'result.json')
 $results | ConvertTo-Json
 if ($RequireDiagnostics -and @($results | Where-Object { !$_.loggedInOrder }).Count) {
     throw 'Missing persisted lifecycle evidence for observed shell exits.'

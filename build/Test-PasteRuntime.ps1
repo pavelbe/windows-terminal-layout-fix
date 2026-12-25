@@ -11,10 +11,14 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-$exe = Join-Path $TerminalRoot 'WindowsTerminal.exe'
+# Resolve once before comparing process paths or changing the working directory.
+$TerminalRoot = (Resolve-Path -LiteralPath $TerminalRoot).ProviderPath
+$EvidenceDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($EvidenceDirectory)
+$exe = (Resolve-Path -LiteralPath (Join-Path $TerminalRoot 'WindowsTerminal.exe')).ProviderPath
 if (!(Test-Path -LiteralPath (Join-Path $TerminalRoot '.portable') -PathType Leaf)) {
     throw 'Fixture runtime requires its adjacent .portable marker before any writes or launches.'
 }
+$VsInstallPath = (Resolve-Path -LiteralPath $VsInstallPath).ProviderPath
 $fixtureSettings = Join-Path $TerminalRoot 'settings\settings.json'
 $settings = Get-Content -LiteralPath $fixtureSettings -Raw | ConvertFrom-Json
 if ($settings.defaultProfile -ne '{6f3ef6ab-cde4-478c-b5ca-6844c23e65b5}' -or
@@ -151,8 +155,8 @@ foreach ($case in $Cases) {
         }
         $command += ' ; new-tab --title LF-PASTE-OTHER --suppressApplicationTitle "{0}" receive "{1}" plain C' -f $fixture, $caseRoot
         $terminal = Start-Process -FilePath $exe -ArgumentList $command -PassThru
-        Wait-For { (Test-Path "$caseRoot\A.ready") -and (Test-Path "$caseRoot\C.ready") -and
-            ($single -or (Test-Path "$caseRoot\B.ready")) } 'real ConPTY recipients ready'
+        Wait-For { (Test-Path -LiteralPath "$caseRoot\A.ready") -and (Test-Path -LiteralPath "$caseRoot\C.ready") -and
+            ($single -or (Test-Path -LiteralPath "$caseRoot\B.ready")) } 'real ConPTY recipients ready'
         Assert-SelectedTab $terminal 1 2
         Send-Key $terminal 0x75 # F6: broadcast on the other tab too.
         Send-Key $terminal 0x74 # F5: original tab.
@@ -160,10 +164,10 @@ foreach ($case in $Cases) {
         Send-Key $terminal 0x75 # F6: broadcast on the original tab.
         $kind = if ($bitmap) { 'bitmap' } else { 'text' }
         $provider = Start-Process -FilePath $fixture -ArgumentList ('provide "{0}" {1} {2}' -f $caseRoot, $kind, $token) -PassThru -WindowStyle Hidden
-        Wait-For { Test-Path "$caseRoot\provider.ready" } 'synthetic clipboard owner ready'
+        Wait-For { Test-Path -LiteralPath "$caseRoot\provider.ready" } 'synthetic clipboard owner ready'
         if ($case -in @('text-broadcast', 'bitmap-broadcast')) { [IO.File]::WriteAllText("$caseRoot\release", '') }
         Send-Key $terminal 0x76 # F7: real Terminal paste action.
-        Wait-For { Test-Path "$caseRoot\requested" } 'clipboard render requested by Terminal'
+        Wait-For { Test-Path -LiteralPath "$caseRoot\requested" } 'clipboard render requested by Terminal'
         if ($case -eq 'delayed-tab') {
             Send-Key $terminal 0x77 # F8: switch while GetClipboardData is blocked.
             Assert-SelectedTab $terminal 1 2
@@ -174,7 +178,12 @@ foreach ($case in $Cases) {
             Wait-For { @(Get-Elements $terminal 'TermControl').Count -eq 2 } 'moved pane and target pane present'
         }
         [IO.File]::WriteAllText("$caseRoot\release", '')
-        Wait-For { Test-Path "$caseRoot\rendered" } 'synthetic data rendered'
+        Wait-For {
+            if (Test-Path -LiteralPath "$caseRoot\render.failed") {
+                throw 'Clipboard rendering timed out or the provider failed to supply the requested data.'
+            }
+            Test-Path -LiteralPath "$caseRoot\rendered"
+        } 'synthetic data rendered'
         $source = if ($single) { 'A' } else { 'B' }
         Wait-For { (Read-Witness $caseRoot $source).Length -gt 0 } 'source received paste'
         if (!$single) {

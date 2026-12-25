@@ -26,17 +26,25 @@ static LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wparam, LPA
     {
         mark(directory + L"\\requested");
         const auto deadline = GetTickCount64() + 20000;
-        while (!exists(directory + L"\\release") && GetTickCount64() < deadline)
+        const auto failed = directory + L"\\render.failed";
+        while (!exists(directory + L"\\release"))
         {
+            if (GetTickCount64() >= deadline)
+            {
+                mark(failed);
+                return 0;
+            }
             Sleep(20);
         }
         if (bitmapData)
         {
             const DWORD pixels[]{ 0x00ff0000, 0x0000ff00, 0x000000ff, 0x00ffffff };
             const auto bitmap = CreateBitmap(2, 2, 1, 32, pixels);
-            if (!SetClipboardData(CF_BITMAP, bitmap))
+            if (!bitmap || !SetClipboardData(CF_BITMAP, bitmap))
             {
                 DeleteObject(bitmap);
+                mark(failed);
+                return 0;
             }
         }
         else
@@ -45,12 +53,14 @@ static LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wparam, LPA
             const auto memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
             if (!memory)
             {
+                mark(failed);
                 return 0;
             }
             const auto data = GlobalLock(memory);
             if (!data)
             {
                 GlobalFree(memory);
+                mark(failed);
                 return 0;
             }
             memcpy(data, payload.c_str(), bytes);
@@ -58,6 +68,8 @@ static LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wparam, LPA
             if (!SetClipboardData(CF_UNICODETEXT, memory))
             {
                 GlobalFree(memory);
+                mark(failed);
+                return 0;
             }
         }
         mark(directory + L"\\rendered");
