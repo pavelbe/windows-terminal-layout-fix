@@ -43,63 +43,94 @@ if [[ ! -d "$localappdata" ]]; then
     exit 2
 fi
 
-repo_sha="$(sha256sum "$repo_settings" 2>/dev/null | cut -d' ' -f1)"
+# Older builds may need an earlier reviewed snapshot. Keep the default strict.
+if (( $# == 0 )); then
+    repo_sha="$(sha256sum "$repo_settings" 2>/dev/null | cut -d' ' -f1)"
+elif [[ $# == 2 && $1 == --settings-commit && $2 =~ ^[0-9a-f]{7,40}$ ]]; then
+    if ! repo_sha="$(git -C "$repo_root" cat-file blob "$2:settings/settings.json" | sha256sum | cut -d' ' -f1)"; then
+        fail "cannot read settings from $2"
+        exit 2
+    fi
+    info "reviewed settings commit: $2"
+else
+    echo "Usage: $0 [--settings-commit SHA]" >&2
+    exit 2
+fi
 if [[ -z "$repo_sha" ]]; then
     fail "missing repository settings snapshot: $repo_settings"
     exit 2
 fi
 info "repository settings sha256: $repo_sha"
 
-# Installed portable runtimes: any directory holding .portable under Programs.
-runtimes=()
-while IFS= read -r marker; do
-    runtimes+=("$(dirname "$marker")")
-done < <(find "$localappdata/Programs" -maxdepth 3 -name '.portable' -type f 2>/dev/null | sort)
+# Mirror HCA's installed-build test without sourcing shell startup or recording wt.
+usable_portable() {
+    [[ $1 == "$localappdata"/Programs/* && $1 != */../* && $1 != *[[:cntrl:]\"%!]* &&
+       -f "$1/WindowsTerminal.exe" && -f "$1/.portable" &&
+       -f "$1/settings/settings.json" && -r "$1/settings/settings.json" ]]
+}
 
-if ((${#runtimes[@]} == 0)); then
-    fail "no portable runtime with .portable under $localappdata/Programs"
-else
-    for dir in "${runtimes[@]}"; do
+usable=0
+while IFS= read -r -d '' marker; do
+    dir="${marker%/*}"
+    if usable_portable "$dir"; then
         info "installed runtime: ${dir#"$localappdata/Programs/"}"
-    done
-fi
-
-# Configured channel, when the workspace file is available.
-if [[ -r "$ws_config" ]] && command -v yq >/dev/null 2>&1; then
-    info "windows_terminal_channel: $(yq -r '.settings.windows_terminal_channel // "stable"' "$ws_config" 2>/dev/null)"
-fi
-
-# HCA outside-Terminal fallback: the literal portable_dir in the resolver.
-if [[ ! -f "$resolver" ]]; then
-    skip "HCA resolver not found: $resolver"
-else
-    fallback_rel="$(grep -oE 'Programs/WT-Layout-Fix-[^"]+' "$resolver" | head -1)"
-    if [[ -z "$fallback_rel" ]]; then
-        fail "no portable fallback path in $resolver"
+        usable=$((usable + 1))
     else
-        fallback_dir="$localappdata/$fallback_rel"
-        if [[ ! -d "$fallback_dir" ]]; then
-            fail "HCA fallback points at a missing directory: $fallback_rel"
+        info "incomplete runtime: ${dir#"$localappdata/Programs/"}"
+    fi
+done < <(find "$localappdata/Programs" -maxdepth 3 -name '.portable' -type f -print0 2>/dev/null | sort -z)
+
+channel=layout-fix
+if [[ -r "$ws_config" ]] && command -v yq >/dev/null 2>&1; then
+    if ! channel="$(yq -r '.settings.windows_terminal_channel // "stable"' "$ws_config" 2>/dev/null)"; then
+        fail "cannot read windows_terminal_channel"
+    fi
+    info "windows_terminal_channel: $channel"
+else
+    info "checking layout-fix channel only (workspace configuration unavailable)"
+fi
+
+# The literal path is a recovery default. The recorded installation wins when usable.
+if [[ ! -f "$resolver" ]]; then
+    skip "HCA resolver not found; selected build and settings not checked"
+elif [[ $channel != layout-fix ]]; then
+    skip "layout-fix is not the selected channel; portable settings not checked"
+else
+    # Read the literal variable in the resolver without evaluating it.
+    # shellcheck disable=SC2016
+    fallback_rel="$(sed -nE 's|^[[:space:]]*portable_dir="\$WT_TERMINAL_LOCALAPPDATA/(Programs/WT-Layout-Fix-[A-Za-z0-9._-]+/terminal-[A-Za-z0-9._-]+)"[[:space:]]*$|\1|p' "$resolver")"
+    if [[ -z "$fallback_rel" || $fallback_rel == *$'\n'* ]]; then
+        fail "expected one portable fallback assignment in $resolver"
+    else
+        last_file="${WT_LAST_TERMINAL_FILE:-${WT_STATE_DIR:-$HOME/.hca}/wt-last-terminal.txt}"
+        selected=""
+        if [[ -f "$last_file" && -r "$last_file" ]]; then selected="$(<"$last_file")"; fi
+        if usable_portable "$selected"; then
+            info "HCA last-used build: ${selected#"$localappdata/"}"
         else
-            pass "HCA fallback directory exists: $fallback_rel"
-            missing=0
-            for required in .portable WindowsTerminal.exe settings/settings.json; do
-                if [[ ! -f "$fallback_dir/$required" ]]; then
-                    fail "HCA fallback is missing $required"
-                    missing=1
-                fi
-            done
-            if ((missing == 0)); then
-                fallback_sha="$(sha256sum "$fallback_dir/settings/settings.json" 2>/dev/null | cut -d' ' -f1)"
-                if [[ "$fallback_sha" == "$repo_sha" ]]; then
-                    pass "HCA fallback settings match the repository snapshot"
-                else
-                    fail "HCA fallback settings differ from the repository snapshot (${fallback_sha:-missing})"
-                fi
-                info "fallback WindowsTerminal.exe sha256: $(sha256sum "$fallback_dir/WindowsTerminal.exe" 2>/dev/null | cut -d' ' -f1) ($(stat -c %s "$fallback_dir/WindowsTerminal.exe" 2>/dev/null) bytes)"
+            selected="$localappdata/$fallback_rel"
+            info "HCA last resort: $fallback_rel"
+        fi
+        if ! usable_portable "$selected"; then
+            fail "HCA selection needs WindowsTerminal.exe, .portable and readable settings/settings.json"
+        else
+            usable=1
+            selected_sha="$(sha256sum "$selected/settings/settings.json" | cut -d' ' -f1)"
+            if [[ "$selected_sha" == "$repo_sha" ]]; then
+                pass "HCA selected settings match the repository snapshot"
+            else
+                fail "HCA selected settings differ from the repository snapshot (${selected_sha:-missing})"
+            fi
+            if exe_sha="$(sha256sum "$selected/WindowsTerminal.exe" | cut -d' ' -f1)"; then
+                info "selected WindowsTerminal.exe sha256: $exe_sha"
+            else
+                fail "could not hash selected WindowsTerminal.exe"
             fi
         fi
     fi
+fi
+if ((usable == 0)); then
+    fail "no usable portable runtime under $localappdata/Programs"
 fi
 
 # Cross-repository consistency: the resolver, its test fixture and the HCA
@@ -107,7 +138,7 @@ fi
 # readers to a folder that no longer exists.
 runtime_tail() {
     grep -oE 'WT-Layout-Fix-[A-Za-z0-9._-]+[\\/]terminal-[A-Za-z0-9._-]+' "$1" 2>/dev/null |
-        tr '\\' '/' | sort -u
+        tr '\134' '/' | sort -u
 }
 resolver_tails="$([[ -f "$resolver" ]] && runtime_tail "$resolver")"
 if [[ -z "$resolver_tails" ]]; then
