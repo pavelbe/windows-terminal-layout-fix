@@ -40,23 +40,20 @@ Set-Content -LiteralPath $OutputPath -Value 'synthetic merged resources'
     Set-Content -LiteralPath (Join-Path $release 'OpenConsoleProxy.dll') -Value 'synthetic proxy'
     $settings = Join-Path $root 'reviewed.json'
     Set-Content -LiteralPath $settings -Value '{"profiles":{"list":[]}}'
-    $privateSettings = Join-Path $layout 'settings'
-    $null = New-Item -ItemType Directory -Path $privateSettings
-    Set-Content -LiteralPath (Join-Path $privateSettings 'state.json') -Value '{"sentinel":"PRIVATE_SESSION"}'
-    $destination = Join-Path $root 'rejected'
-    $failure = $null
-    try { & (Join-Path $PSScriptRoot 'Package-ClipboardCandidate.ps1') -SourceRoot $source -SettingsFile $settings -Destination $destination }
-    catch { $failure = $_ }
-    if (Test-Path -LiteralPath (Join-Path $destination 'settings/state.json')) {
-        throw 'PRIVATE_STATE_COPIED: packaging copied unreviewed session state into the candidate'
+    foreach ($privateName in @('settings/state.json', 'sub/SeTTiNgs/saved.txt', 'sub/BUFFER_1.TXT', 'test.binlog')) {
+        $sentinel = Join-Path $layout $privateName
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($sentinel))
+        Set-Content -LiteralPath $sentinel -Value 'PRIVATE_SESSION'
+        $destination = Join-Path $root 'rejected'
+        $failure = $null
+        try { & (Join-Path $PSScriptRoot 'Package-ClipboardCandidate.ps1') -SourceRoot $source -SettingsFile $settings -Destination $destination }
+        catch { $failure = $_ }
+        if ($null -eq $failure -or $failure.Exception.Message -notmatch 'settings directory|session state' -or
+            (Test-Path -LiteralPath $destination) -or (Test-Path -LiteralPath (Join-Path $layout 'resources.pri'))) {
+            throw "DIRTY_LAYOUT: expected refusal of $privateName before PRI or candidate writes"
+        }
+        Remove-Item -LiteralPath (Join-Path $layout ($privateName.Split('/')[0])) -Recurse -Force
     }
-    if ($null -eq $failure -or (Test-Path -LiteralPath $destination)) {
-        throw 'DIRTY_LAYOUT: expected refusal before creating a candidate'
-    }
-    if (Test-Path -LiteralPath (Join-Path $layout 'resources.pri')) {
-        throw 'DIRTY_LAYOUT: must refuse before modifying build resources'
-    }
-    Remove-Item -LiteralPath $privateSettings -Recurse -Force
     $destination = Join-Path $root 'accepted'
     & (Join-Path $PSScriptRoot 'Package-ClipboardCandidate.ps1') -SourceRoot $source -SettingsFile $settings -Destination $destination
     foreach ($name in @('WindowsTerminal.exe','resources.pri','OpenConsoleProxy.dll','LICENSE','.portable','settings/settings.json')) {
@@ -66,34 +63,42 @@ Set-Content -LiteralPath $OutputPath -Value 'synthetic merged resources'
         (Get-Content -LiteralPath $settings -Raw)) { throw 'Reviewed settings changed' }
     Write-Host 'PASS: dirty layout refused before writes; clean candidate includes only the reviewed settings'
 
-    # Execute each pinned packager's exact read-only MSIX preflight with real ZIPs.
-    foreach ($packageName in @('Package-PasteCandidate-20261103.ps1', 'Package-PasteCandidate2-20261103.ps1', 'Package-PasteCandidate3-20261103.ps1')) {
-        $packageScript = Join-Path $PSScriptRoot $packageName
+    # Verify the shared gate is called by every pinned recipe, including plan mode.
+    $recipes = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'Package-*.ps1' -File |
+        Where-Object Name -NE 'Package-ClipboardCandidate.ps1')
+    if ($recipes.Count -lt 9) { throw 'Copy all pinned recipes into the offline test directory.' }
+    foreach ($recipe in $recipes) {
         $tokens = $null
         $parseErrors = $null
-        $ast = [Management.Automation.Language.Parser]::ParseFile($packageScript, [ref]$tokens, [ref]$parseErrors)
-        if ($parseErrors.Count) { throw 'Paste packager has syntax errors' }
-        $preflight = @($ast.FindAll({ param($node)
-            $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Assert-CleanTerminalPackage'
-        }, $false))
-        if ($preflight.Count -ne 1) { throw 'Expected exactly one package settings preflight' }
-        . ([scriptblock]::Create($preflight[0].Extent.Text))
-        foreach ($entryName in @('settings/', 'settings/state.json', 'Settings/SETTINGS.JSON', 'settings', 'resources.pri')) {
-            $zipPath = Join-Path $root ([guid]::NewGuid().ToString('N') + '.msix')
-            $zip = [IO.Compression.ZipFile]::Open($zipPath, [IO.Compression.ZipArchiveMode]::Create)
-            try { $null = $zip.CreateEntry($entryName) }
-            finally { $zip.Dispose() }
-            $failure = $null
-            try { Assert-CleanTerminalPackage -Path $zipPath }
-            catch { $failure = $_ }
-            if ($entryName -eq 'resources.pri') {
-                if ($null -ne $failure) { throw 'Clean package unexpectedly refused' }
-            }
-            elseif ($null -eq $failure -or $failure.Exception.Message -notlike '*settings directory*') {
-                throw "Package settings preflight did not refuse: $entryName"
-            }
+        $ast = [Management.Automation.Language.Parser]::ParseFile($recipe.FullName, [ref]$tokens, [ref]$parseErrors)
+        if ($parseErrors.Count) { throw "Syntax error in $recipe" }
+        $commands = @($ast.EndBlock.Statements | ForEach-Object { $_.Extent.Text })
+        $gate = [array]::IndexOf($commands, '& (Join-Path $PSScriptRoot ''PackagePreflight.ps1'') -Package $msix, $xaml')
+        $firstWrite = $commands.Where({ $_ -match '^(if \(-not \$Run\)|New-Item |& \$makeAppx )' }, 'First')
+        if ($gate -lt 0 -or !$firstWrite.Count -or $gate -ge [array]::IndexOf($commands, $firstWrite[0])) {
+            throw "$($recipe.Name) must check packages before plan, destination and extraction"
         }
-        Write-Host "PASS: $packageName settings entries refused; clean package accepted before extraction"
     }
+    Write-Host "PASS: $($recipes.Count) pinned recipes call the preflight before plan and writes"
+    $clean = Join-Path $root 'clean.appx'
+    $zip = [IO.Compression.ZipFile]::Open($clean, [IO.Compression.ZipArchiveMode]::Create)
+    try { $null = $zip.CreateEntry('resources.pri') }
+    finally { $zip.Dispose() }
+    $preflight = Join-Path $PSScriptRoot 'PackagePreflight.ps1'
+    & $preflight -Package $clean
+    foreach ($entryName in @('settings/', 'settings/state.json', 'Settings\SETTINGS.JSON', 'settings',
+            './settings/file', 'lib/SeTTings/file', 'settings./state.json', 'BUFFER_2.TXT', 'archive.dmp')) {
+        $zipPath = Join-Path $root ([guid]::NewGuid().ToString('N') + '.msix')
+        $zip = [IO.Compression.ZipFile]::Open($zipPath, [IO.Compression.ZipArchiveMode]::Create)
+        try { $null = $zip.CreateEntry($entryName) }
+        finally { $zip.Dispose() }
+        $failure = $null
+        try { & $preflight -Package $clean, $zipPath }
+        catch { $failure = $_ }
+        if ($null -eq $failure -or $failure.Exception.Message -notmatch 'settings directory|session state') {
+            throw "Package preflight did not refuse: $entryName"
+        }
+    }
+    Write-Host 'PASS: clean package accepted and private entries refused before extraction'
 }
 finally { if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force } }

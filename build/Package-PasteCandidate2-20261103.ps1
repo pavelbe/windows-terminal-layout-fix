@@ -20,20 +20,6 @@ $xaml = Join-Path $packageRoot 'Dependencies\x64\Microsoft.UI.Xaml.2.8.appx'
 $scripts = Join-Path $SourceRoot 'build\scripts'
 $buildReceipt = Join-Path $env:LOCALAPPDATA 'TerminalLayoutFix\BuildLogs\WT-v1.25.2733.0\20261103-224630-2b30db038e6944918bf7302cacea4399\build-receipt.json'
 $makeAppx = 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\MakeAppx.exe'
-function Assert-CleanTerminalPackage {
-    param([Parameter(Mandatory)][string]$Path)
-    $archive = [IO.Compression.ZipFile]::OpenRead($Path)
-    try {
-        foreach ($entry in $archive.Entries) {
-            $name = $entry.FullName.Replace('\', '/').TrimStart('/')
-            if ($name -ieq 'settings' -or $name.StartsWith('settings/', [StringComparison]::OrdinalIgnoreCase)) {
-                throw 'Terminal package contains a settings directory; refusing packaging before writes.'
-            }
-        }
-    }
-    finally { $archive.Dispose() }
-}
-
 $pins = [ordered]@{
     $buildReceipt = 'c23b4c712e616065cc4516f458cd899048e5879448d3582a98116acc1c7bba30'
     $msix = 'cf6427da7ff1ab7703181feff86f02318f8037bb2df7eac3457682bccbe9d067'
@@ -47,7 +33,7 @@ foreach ($path in $pins.Keys) {
         throw "Pinned LF packaging input differs: $path. Rebind a new build before packaging."
     }
 }
-Assert-CleanTerminalPackage -Path $msix
+& (Join-Path $PSScriptRoot 'PackagePreflight.ps1') -Package $msix, $xaml
 if (-not (Test-Path -LiteralPath $makeAppx -PathType Leaf)) { throw 'Required Windows SDK MakeAppx is absent.' }
 if (-not $Run) {
     [ordered]@{ mode = 'plan-only'; destination = $Destination; verifiedInputs = $pins; launchesApp = $false } | ConvertTo-Json

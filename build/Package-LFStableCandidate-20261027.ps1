@@ -33,6 +33,7 @@ foreach ($path in $pins.Keys) {
         throw "Pinned LF packaging input differs: $path. Rebind a new build before packaging."
     }
 }
+& (Join-Path $PSScriptRoot 'PackagePreflight.ps1') -Package $msix, $xaml
 if (-not (Test-Path -LiteralPath $makeAppx -PathType Leaf)) { throw 'Required Windows SDK MakeAppx is absent.' }
 if (-not $Run) {
     [ordered]@{ mode = 'plan-only'; destination = $Destination; verifiedInputs = $pins; launchesApp = $false } | ConvertTo-Json
