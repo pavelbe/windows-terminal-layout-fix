@@ -24,6 +24,7 @@ def main():
     args = parser.parse_args()
     app = args.source / 'src/cascadia/TerminalApp'
     tab = (app / 'Tab.cpp').read_text(encoding='utf-8-sig')
+    header = (app / 'Tab.h').read_text(encoding='utf-8-sig')
     actions = (app / 'AppActionHandlers.cpp').read_text(encoding='utf-8-sig')
     selector = section(actions[actions.index('void TerminalPage::_HandleNewTab('):],
                        'if (terminalArgs.Commandline()', 'const auto folder{')
@@ -36,6 +37,7 @@ def main():
     # Compile the actual decision blocks. Stub only their XAML and WinRT inputs.
     code = r'''
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cwchar>
@@ -110,12 +112,33 @@ struct Pane {
     std::optional<uint32_t> Id() const { return id; }
     void UpdateVisuals() {}
 };
+namespace TerminalApp { using IPaneContent = Pane::Content; }
+namespace Windows::UI { using Color = til::color; }
+''' + section(tab, 'static void _readProjectColor(', '    // Method Description:') + r'''
 struct Root {
     std::vector<Pane> panes;
     template<class F> void WalkTree(F f) { for (auto& p : panes) f(&p); }
 };
 using Waiting = std::vector<std::pair<uint32_t, uint64_t>>;
 using Frames = std::unordered_map<uint32_t, unsigned>;
+''' + section(header, 'struct PaneSignal', 'struct ContentEventTokens') + r'''
+struct ContentEvents { PaneSignal signal; };
+std::unordered_map<uint32_t, ContentEvents> _contentEvents;
+// Substitute string resources and formatting, keeping the native age selector.
+#define RS_(s) std::wstring{s}
+#define FMT_COMPILE(s) s
+namespace til {
+    std::wstring hstring_format(const wchar_t*, int64_t n, std::wstring_view unit) {
+        return std::to_wstring(n) + L" " + std::wstring(unit);
+    }
+    std::wstring hstring_format(const wchar_t*, std::wstring_view label, std::wstring_view age) {
+        return std::wstring(label) + L": " + std::wstring(age);
+    }
+}
+std::wstring hint()
+''' + section(tab[tab.index('hstring Tab::_WaitingHint() const'):], '{', '    // Method Description:') + r'''
+bool visible = false;
+void _SetCompletionVisible(bool value) { visible = value; }
 auto update(Root* _rootPane, Waiting& _waitingPanes, Frames& _steadyFrames, bool _attentionSeen = false) {
     const auto _focused = [] { return false; };
 ''' + section(tab[tab.index('void Tab::_UpdateAttention()'):], 'std::vector<std::pair', 'if (_waitingPanes.empty())') + r'''
@@ -138,18 +161,40 @@ int main() {
     check(!checkExplorer({}) && !checkExplorer({guid, L"override", 0}), "default and command override");
     Root root{ { { 1, 4 }, { 2, 0 } } };
     Waiting waiting;
+    auto& first = _contentEvents[1].signal;
+    auto& second = _contentEvents[2].signal;
     check(update(&root, waiting) == std::pair{true, false}, "first pause");
+    check(hint() == L"LFWaitingAge: LFLessThanMinute", "tooltip for a new prompt");
+    first.since -= std::chrono::minutes{4};
+    const auto since = first.since;
+    second.completed = true;
     check(update(&root, waiting) == std::pair{false, false}, "repeat pause");
+    check(hint() == L"LFWaitingAge: 4 LFMinuteUnit", "elapsed whole minutes on demand");
+    check(first.since == since, "repeated progress preserves the original wait time");
+    check(second.completed && !visible, "a sibling question masks completion without losing it");
     check(root.panes[0].reads == 2, "one state read per pane per event");
     root.panes[1].state = 2;
     check(update(&root, waiting) == std::pair{true, true}, "new error");
+    check(hint() == L"LFErrorAge: LFLessThanMinute", "an error takes priority over an older question");
+    check(!second.completed, "new work on the original pane invalidates its old completion");
     std::reverse(root.panes.begin(), root.panes.end());
     check(update(&root, waiting) == std::pair{false, true}, "reorder retains error without flashing");
     root.panes[0].state = 0;
     check(update(&root, waiting) == std::pair{false, false}, "remove error");
     root.panes[1].state = 2;
     check(update(&root, waiting) == std::pair{true, true}, "pause to error");
+    check(first.since > since, "transition to an error resets elapsed time");
     check(update(nullptr, waiting) == std::pair{false, false} && waiting.empty(), "detach");
+    root.panes[1].state = 1;
+    second.completed = true;
+    update(&root, waiting);
+    check(!visible && second.completed, "ordinary sibling progress masks completion");
+    root.panes[1].state = 0;
+    update(&root, waiting);
+    check(hint().empty(), "no wait time on a quiet tab");
+    check(visible, "deferred completion appears as soon as the neighbour is idle");
+    update(nullptr, waiting);
+    check(!visible, "detached content cannot leave a badge");
     // The watcher alternates color and advances the same paused ring. A visit
     // freezes the color only. The first off phase after that is a reminder.
     Frames frames;
@@ -161,6 +206,26 @@ int main() {
         return update(&split, waiting, frames, true).first;
     };
     constexpr til::color amber{255,179,0}, red{255,59,48}, blue{51,102,204};
+    std::optional<til::color> project;
+    Pane changing{3, 0};
+    const auto observe = [&](uint64_t state, std::optional<til::color> color) {
+        changing.state = state;
+        changing.color = color;
+        _readProjectColor(changing.GetContent(), project);
+        return project ? project->g : -1;
+    };
+    check(observe(0, blue) == blue.g && observe(4, amber) == blue.g,
+          "live pause before throttled progress keeps the project color");
+    check(observe(0, amber) == amber.g && observe(4, red) == amber.g,
+          "real amber project with a red marker");
+    check(observe(0, red) == red.g && observe(2, amber) == red.g,
+          "real red project survives an error");
+    check(observe(0, std::nullopt) == -1 && observe(4, amber) == -1,
+          "color reset restores the default theme");
+    changing.starting = blue;
+    check(observe(0, std::nullopt) == blue.g && observe(4, amber) == blue.g,
+          "explicit launch color outranks the marker");
+
     update(&split, waiting, frames);
     check(!phase(25, amber) && !phase(50, blue) && !phase(75, amber) && !phase(100, blue),
           "unseen sibling pulse cannot count as a second reminder");
@@ -184,6 +249,31 @@ int main() {
     pane.terminal = false;
     for (auto v : {25, 50, 75, 100}) phase(v, red);
     check(!phase(100, amber), "non-terminal content cannot send a VT reminder");
+    // Compile the actual selected/background decision against synthetic focus and scroll state.
+    struct View {
+        int top;
+        explicit operator bool() const { return true; }
+        int BufferHeight() const { return 100; }
+        int ViewHeight() const { return 20; }
+        int ScrollOffset() const { return top; }
+    };
+    auto shouldPulse = [](bool selected, bool _attentionSeen, bool _windowActive, bool activeWait,
+                          int top, bool _reminderActive, size_t count = 1) {
+        const auto _focused = [] { return true; };
+        const auto IsActivePaneWaiting = [&]{ return activeWait; };
+        const auto GetActiveTerminalControl = [&]{ return View{top}; };
+        const std::vector<int> _waitingPanes(count);
+''' + section(tab[tab.index('void Tab::_RefreshAttentionPulse()'):], 'auto pulse = !_attentionSeen;', '_SetSignalPulse(pulse);') + r'''
+        return pulse;
+    };
+    check(!shouldPulse(true, false, true, true, 80, false), "steady edge while reading at the bottom");
+    check(shouldPulse(true, true, true, true, 79, false), "one row of history resumes the pulse");
+    check(shouldPulse(true, true, false, true, 80, false), "selected on the other monitor");
+    check(shouldPulse(true, true, true, false, 80, false), "another pane waits");
+    check(shouldPulse(true, true, true, true, 80, false, 2), "second simultaneous request stays visible");
+    check(shouldPulse(true, true, true, true, 80, true), "focused reminder");
+    check(!shouldPulse(false, true, true, false, 80, false), "visited background steady");
+    check(shouldPulse(false, false, true, false, 80, false), "unseen background pulses");
     bool contrast = true;
     for (int i = 0; i < 256; ++i) {
         const auto g = static_cast<uint8_t>(i);

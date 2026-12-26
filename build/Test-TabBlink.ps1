@@ -9,12 +9,15 @@ param(
     [switch]$Run,
     [switch]$Completion,
     [switch]$Outline,
+    [switch]$Edge,
+    [switch]$Jump,
     [switch]$Active
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($Active -and $Completion) { throw 'Run -Active and -Completion separately.' }
+if ($Jump -and (!$Edge -or $Active -or $Completion)) { throw 'Use -Jump with -Edge in a separate run.' }
 if (-not $IsWindows) { throw 'Use an interactive Windows desktop.' }
 $base = [IO.Path]::GetFullPath($PackageDirectory)
 if ($base -notmatch '^[A-Za-z]:\\') { throw 'Use a local candidate.' }
@@ -59,6 +62,32 @@ public static class TabProbe {
         var point = (IntPtr)((x & 0xffff) | (y << 16));
         if (SendMessageTimeout(window, 0x020A, (IntPtr)((10 * 120) << 16), point,
                                2, 1000, out _) == IntPtr.Zero) throw new Exception("Test scroll failed");
+    }
+    // Dispatch the test binding only to the fixture's own message window.
+    // No keyboard events, global input or changes to the user's shortcuts.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr w, System.Text.StringBuilder buffer, int n);
+    delegate bool Callback(IntPtr window, IntPtr param);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Callback callback, IntPtr param);
+    public static void Jump(uint pid) {
+        IntPtr receiver = IntPtr.Zero;
+        EnumWindows((window, param) => {
+            if (GetWindowThreadProcessId(window, out uint actual) != 0 && actual == pid) {
+                var name = new System.Text.StringBuilder(256);
+                if (GetClassName(window, name, name.Capacity) > 0 &&
+                    name.ToString().StartsWith("Windows Terminal ", StringComparison.Ordinal)) {
+                    receiver = window;
+                    return false;
+                }
+            }
+            return true;
+        }, IntPtr.Zero);
+        if (receiver == IntPtr.Zero || GetWindowThreadProcessId(receiver, out uint id) == 0 || id != pid)
+            throw new Exception("Own message window unavailable");
+        // WM_HOTKEY, binding 0, Ctrl+Alt+Shift+F24.
+        if (SendMessageTimeout(receiver, 0x0312, IntPtr.Zero, (IntPtr)((0x87 << 16) | 7),
+                               2, 2000, out _) == IntPtr.Zero)
+            throw new Exception("Fixture jump not delivered");
     }
     public static Rect Bounds(IntPtr window, uint pid) {
         if (GetWindowThreadProcessId(window, out uint actual) == 0 || actual != pid ||
@@ -108,6 +137,9 @@ function Read-TabStrip([int]$expectedSelection = -1) {
             $r = $tab.Current.BoundingRectangle
             $x = $r.X - $bounds.x
             $y = $r.Y - $bounds.y
+            if ($x -lt 0 -or $y -lt 0 -or $x + $r.Width -gt $width -or $y + $r.Height -gt $height) {
+                throw "Test tab $index is clipped. Check the fixture size and desktop scaling."
+            }
             if ($Outline -and $expectedSelection -ge 0) {
                 $depth = [Math]::Ceiling($r.Height / 3)
                 $cx = [int]($x + $r.Width / 2)
@@ -143,6 +175,13 @@ function Read-TabStrip([int]$expectedSelection = -1) {
                 }
             }
             $sample = [ordered]@{ rgb = $color.ToArgb() -band 0xffffff; ink = $ink; badge = ($green -ge 8) }
+            if ($Edge) {
+                # Sample the bed above the glyph, inside both outline strokes.
+                $bed = $bitmap.GetPixel([int]($x + $r.Height * .65), [int]($y + $r.Height * .19))
+                $sample.red = [int]$bed.R
+                $sample.green = [int]$bed.G
+                $sample.blue = [int]$bed.B
+            }
             if ($Active -and $index -eq 4) { $sample.historyLine = $marker -shr 16 }
             [pscustomobject]$sample
         }
@@ -152,6 +191,29 @@ function Read-TabStrip([int]$expectedSelection = -1) {
 function Assert-TabPhase($index, $begin, $end, $phase, $mode, $accent = 0xffb300) {
     $samples = @($rows | Where-Object { $_.ms -ge $begin -and $_.ms -lt $end } | ForEach-Object { $_.strip[$index] })
     if ($samples.Count -lt 5) { throw "Insufficient samples for tab $index during $phase" }
+    if ($Edge) {
+        $changed = @($samples | Where-Object { $_.rgb -ne $baseline[$index].rgb }).Count
+        $levels = @($samples.red | Sort-Object -Unique)
+        $low = $levels[0]
+        $high = $levels[-1]
+        $peak = @($samples | Where-Object { $_.red -ge 225 -and
+            $(if ($accent -eq 0xffb300) { $_.green -ge 145 -and $_.blue -le 15 }
+              else { $_.green -le 75 -and $_.blue -le 65 }) }).Count
+        $summary = "tab $index $phase projectChanges=$changed edge=$low..$high levels=$($levels.Count) peak=$peak/$($samples.Count)"
+        Write-Output $summary
+        $ok = switch ($mode) {
+            'clear' {
+                $base = $baseline[$index]
+                @($samples | Where-Object {
+                    $_.red -ne $base.red -or $_.green -ne $base.green -or $_.blue -ne $base.blue
+                }).Count -eq 0
+            }
+            'steady' { $peak -eq $samples.Count }
+            default { $low -lt 85 -and $high -gt 220 -and $levels.Count -ge 7 -and $peak -ge 2 }
+        }
+        if ($changed -or !$ok) { throw "Expected $mode for $summary" }
+        return
+    }
     $edges = 0
     $lit = 0
     $previous = $null
@@ -204,7 +266,7 @@ try {
     }
     $null = New-Item -ItemType Directory -Path (Join-Path $root 'settings')
     $guid = '{' + [guid]::NewGuid().ToString() + '}'
-    @{
+    $settings = @{
         defaultProfile = $guid
         firstWindowPreference = 'defaultProfile'
         windowingBehavior = 'useNew'
@@ -226,8 +288,17 @@ try {
             bellStyle = 'none'
             closeOnExit = 'always'
         }) }
-    } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$root\settings\settings.json"
+    }
+    if ($Jump) {
+        $settings.actions = @(@{ id='User.ShowWaitingPane'; command=@{
+            action='globalSummon'; desktop='any'; monitor='any'; toggleVisibility=$false; waitingPane=$true
+        } })
+        $settings.keybindings = @(@{id='User.ShowWaitingPane'; keys='ctrl+alt+shift+f24'})
+        [IO.File]::WriteAllText("$root\jump", 'on')
+    }
+    $settings | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$root\settings\settings.json"
     if ($Completion) { [IO.File]::WriteAllText("$root\completion", 'on') }
+    if ($Edge) { [IO.File]::WriteAllText("$root\edge", 'on') }
     if ($Active) { [IO.File]::WriteAllText("$root\active", 'on') }
     # Synthetic equivalent of the watcher's quarter-ring protocol. The sender
     # resumes the pulse early so the acceptance test needs no two-minute pause.
@@ -245,6 +316,8 @@ if ($Role -eq 'Active') {
         [Console]::WriteLine(("{0}[48;2;{1};90;43m{2}{0}[0m" -f [char]27, $line, (' ' * 56)))
     }
 }
+$jump = [IO.File]::Exists("$PSScriptRoot\jump")
+if ($jump -and $Role -eq 'Split') { $blue = '#078177' }
 Send-Frame $blue 0 0
 [IO.File]::WriteAllText("$PSScriptRoot\$Role.ready", 'ready')
 $limit = [datetime]::UtcNow.AddSeconds(25)
@@ -257,12 +330,24 @@ while (![IO.File]::Exists("$PSScriptRoot\start")) {
 }
 $epoch = [long][IO.File]::ReadAllText("$PSScriptRoot\start")
 $completion = [IO.File]::Exists("$PSScriptRoot\completion")
+$edge = [IO.File]::Exists("$PSScriptRoot\edge")
 $active = [IO.File]::Exists("$PSScriptRoot\active")
 $done = "{0}]9001;LF;Done{1}" -f [char]27, $end
 for ($i = 0; $i -le 40; $i++) {
     $delay = $epoch + 600 * $i - [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds()
     if ($delay -gt 0) { Start-Sleep -Milliseconds $delay }
     if ([IO.File]::Exists("$PSScriptRoot\stop")) { break }
+    if ($jump) {
+        # The unpinned split is inactive. Keep the legacy marker steady
+        # through the jump, then alternate it with the pane's project color.
+        if ($Role -eq 'Split' -and $i -ge 2) {
+            if ($i -lt 14) {
+                $color = if ($i -lt 8 -or $i % 2 -eq 0) { $amber } else { $blue }
+                Send-Frame $color 4 ((1 + $i % 4) * 25)
+            } elseif ($i -eq 14) { Send-Frame $blue 0 0 }
+        }
+        continue
+    }
     if ($active) {
         if ($Role -ne 'Active' -or $i -lt 2) { continue }
         # A recently visited orange project gets a steady red legacy marker.
@@ -280,15 +365,27 @@ for ($i = 0; $i -le 40; $i++) {
             if ($i -eq 4) { Send-Frame $blue 0 0 }
             if ($i -eq 6) { [Console]::Write(("{0}]9001;LF;Done;extra{1}" -f [char]27, $end)) }
         }
-        if ($Role -eq 'Split' -and $i -in 2,9,16) { [Console]::Write($done) }
-        if ($Role -eq 'Partner') {
+        if (!$edge) {
+            if ($Role -eq 'Split' -and $i -in 2,9,16) { [Console]::Write($done) }
+            if ($Role -eq 'Partner') {
+                if ($i -eq 7) { Send-Frame $amber 4 25 }
+                if ($i -eq 14) { Send-Frame $blue 0 0 }
+                if ($i -eq 18) { Send-Frame $blue 2 50 }
+            }
+        } elseif ($Role -eq 'Split') {
+            if ($i -in 2,9,20) { [Console]::Write($done) }
+            if ($i -eq 24) { Send-Frame $blue 1 50 }
+            if ($i -eq 26) { Send-Frame $blue 0 0 }
+        } elseif ($Role -eq 'Partner') {
             if ($i -eq 7) { Send-Frame $amber 4 25 }
-            if ($i -eq 14) { Send-Frame $blue 0 0 }
+            if ($i -eq 11) { Send-Frame $blue 1 50 }
+            if ($i -in 14,21) { Send-Frame $blue 0 0 }
             if ($i -eq 18) { Send-Frame $blue 2 50 }
         }
         continue
     }
     if ($Role -in 'Idle','Partner' -or $i -lt 2) { continue }
+    if ($edge -and $Role -eq 'Regular' -and $i -eq 2) { continue }
     if ($i -ge 29 -and $i -lt 32 -or $i -ge 39) { Send-Frame $blue 0 0; continue }
     if ($Role -eq 'Split' -and $i -ge 32) { Send-Frame $blue 2 50; continue }
     $visit = if ($Role -eq 'Pinned') { 10 } elseif ($Role -eq 'Regular') { 12 } else { 20 }
@@ -341,14 +438,24 @@ for ($i = 0; $i -le 40; $i++) {
     [IO.File]::WriteAllText("$root\go", "$epoch")
     [IO.File]::Move("$root\go", "$root\start")
     $phase = 0
-    $duration = if ($Active) { 15500 } elseif ($Completion) { 12500 } else { 23000 }
-    $visits = if ($Active) { 0 } elseif ($Completion) { 1 } else { 3 }
+    $duration = if ($Jump) { 10100 } elseif ($Active) { 15500 } elseif ($Completion -and $Edge) { 17500 } elseif ($Completion) { 12500 } else { 23000 }
+    $visits = if ($Jump) { 1 } elseif ($Active) { 0 } elseif ($Completion) { 1 } else { 3 }
     $rows = while ($true) {
         $ms = [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds() - $epoch
         if ($ms -gt $duration) { break }
         if ($child.HasExited) { throw 'Unexpected early exit.' }
         $verifyIndex = if ($Active) { 3 } else { -1 }
-        if ($phase -lt $visits -and $ms -ge (6000 + $phase * 1200)) {
+        if ($Jump -and $phase -eq 0 -and $ms -ge 2600) {
+            if ($child.Path -ine $exe) { throw 'Unexpected recipient.' }
+            $null = [TabProbe]::Bounds($handle, $child.Id)
+            [TabProbe]::Jump($child.Id)
+            $phase++
+        }
+        if ($Jump -and $ms -ge 3300) {
+            if (!$tabs[2].GetCurrentPattern($pattern).Current.IsSelected) { throw 'Jump missed the split tab.' }
+            $verifyIndex = 2
+        }
+        if (!$Jump -and $phase -lt $visits -and $ms -ge (6000 + $phase * 1200)) {
             $null = [TabProbe]::Bounds($handle, $child.Id)
             $verifyIndex = @(0, 1, 3)[$phase]
             $selection = $tabs[$verifyIndex].GetCurrentPattern($pattern)
@@ -363,6 +470,20 @@ for ($i = 0; $i -le 40; $i++) {
     if ($Outline) {
         if ($phase -ne $visits) { throw 'Missing selection changes.' }
         Write-Output "PASS selected tab outline (selection changes=$phase)"
+    }
+    if ($Jump) {
+        foreach ($part in @(@(3300,5100,'steady'), @(5600,8100,'alternating'), @(9100,10000,'cleared'))) {
+            $samples = @($rows | Where-Object { $_.ms -ge $part[0] -and $_.ms -lt $part[1] })
+            $correct = @($samples | Where-Object { $_.strip[2].rgb -eq 0x078177 })
+            Write-Output "Jump $($part[2]) project color $($correct.Count)/$($samples.Count)"
+            if ($samples.Count -lt 4 -or $correct.Count -ne $samples.Count) {
+                $bad = $samples | Where-Object { $_.strip[2].rgb -ne 0x078177 } | Select-Object -First 1
+                if ($bad) { throw ('Jump changed the project color to {0:x6}' -f $bad.strip[2].rgb) }
+                throw 'Insufficient jump samples.'
+            }
+        }
+        Write-Output 'PASS jump to an unpinned sibling retains its own project color'
+        return
     }
     if ($Active) {
         foreach ($row in $rows) {
@@ -387,15 +508,33 @@ for ($i = 0; $i -le 40; $i++) {
         Assert-Badge 0 10800 12400 $false expired
         Assert-Badge 1 200 12400 $false ordinary-progress-and-malformed
         Assert-Badge 2 1700 4100 $true inactive-pane
-        Assert-Badge 2 4800 9500 $false question-priority
-        Assert-Badge 2 9950 10700 $true next-completion
+        if ($Edge) {
+            Assert-Badge 2 4800 6400 $false question-priority
+            Assert-Badge 2 7100 8200 $false sibling-working
+            Assert-Badge 2 9000 10700 $true deferred-completion
+            Assert-Badge 2 13200 14300 $true sibling-quiet
+            Assert-Badge 2 16200 17400 $false own-new-work-clears-completion
+        } else {
+            Assert-Badge 2 4800 9500 $false question-priority
+            Assert-Badge 2 9950 10700 $true next-completion
+        }
         Assert-Badge 2 11400 12400 $false error-priority
         Assert-Badge 3 100 12400 $false idle
         Write-Output 'PASS Windows tab completion and priority'
         return
     }
+    if ($Edge) {
+        # The second sender starts 600 ms later. A clock per tab will disagree.
+        $overlap = @($rows | Where-Object { $_.ms -ge 2400 -and $_.ms -lt 5750 })
+        $aligned = @($overlap | Where-Object {
+            [Math]::Abs($_.strip[0].red - $_.strip[1].red) -le 8
+        })
+        if ($overlap.Count -lt 12 -or $aligned.Count -lt .9 * $overlap.Count) { throw 'Independent edge phases.' }
+        Write-Output "PASS synchronized edges $($aligned.Count)/$($overlap.Count)"
+    }
     foreach ($index in 0,1,2) {
-        Assert-TabPhase $index 1600 5800 first blink
+        $start = if ($Edge -and $index -eq 1) { 2350 } else { 1650 }
+        Assert-TabPhase $index $start 5800 first blink
         if ($index -lt 2) { Assert-TabPhase $index 8900 11900 visited steady }
         Assert-TabPhase $index 13300 17200 reminder blink
         Assert-TabPhase $index 17800 19100 cleared clear
@@ -410,4 +549,4 @@ for ($i = 0; $i -le 40; $i++) {
     if ($child -and !$child.WaitForExit(9000)) { throw "Window still running. Preserved $root" }
     Remove-Item -LiteralPath $root -Recurse -Force
 }
-Write-Output 'PASS Windows tab attention, ring animation, reminders and reset'
+Write-Output 'PASS Windows tab attention, animation, reminders and reset'

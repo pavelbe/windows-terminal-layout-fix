@@ -1,0 +1,345 @@
+diff --git a/src/cascadia/TerminalApp/AppActionHandlers.cpp b/src/cascadia/TerminalApp/AppActionHandlers.cpp
+--- a/src/cascadia/TerminalApp/AppActionHandlers.cpp
++++ b/src/cascadia/TerminalApp/AppActionHandlers.cpp
+@@ -1213,9 +1213,10 @@
+ 
+         // First the panes after the active one, then those before it: repeated
+         // presses visit them all.
+-        if (!FocusWaitingPane(false, true))
+-        {
+-            FocusWaitingPane(true, false);
++        if (!FocusWaitingPane(false, true) && !FocusWaitingPane(true, false))
++        {
++            // The current pane may be the only one waiting, above the prompt.
++            FocusWaitingPane(false, false);
+         }
+     }
+ 
+@@ -1225,7 +1226,7 @@
+     // - beforeActive: look at the panes before the active pane of this window,
+     //   in its tab and in the tabs to the left
+     // - afterActive: look at the panes after it, also in the tabs to the right.
+-    //   With both, the active pane is looked at too.
++    //   Both flags include the active pane. Neither searches only that pane.
+     // Return Value:
+     // - the index of the tab, or nullopt if none waits
+     std::optional<uint32_t> TerminalPage::_FindWaitingTab(const bool beforeActive, const bool afterActive) const
+diff --git a/src/cascadia/TerminalApp/Resources/en-US/Resources.resw b/src/cascadia/TerminalApp/Resources/en-US/Resources.resw
+--- a/src/cascadia/TerminalApp/Resources/en-US/Resources.resw
++++ b/src/cascadia/TerminalApp/Resources/en-US/Resources.resw
+@@ -925,4 +925,16 @@
+   <data name="InvalidRegex" xml:space="preserve">
+     <value>An invalid regular expression was found.</value>
+   </data>
++  <data name="LFWaitingAge" xml:space="preserve">
++    <value>Waiting for input</value>
++  </data>
++  <data name="LFErrorAge" xml:space="preserve">
++    <value>Error</value>
++  </data>
++  <data name="LFLessThanMinute" xml:space="preserve">
++    <value>less than a minute</value>
++  </data>
++  <data name="LFMinuteUnit" xml:space="preserve">
++    <value>min</value>
++  </data>
+ </root>
+diff --git a/src/cascadia/TerminalApp/Resources/ru-RU/Resources.resw b/src/cascadia/TerminalApp/Resources/ru-RU/Resources.resw
+--- a/src/cascadia/TerminalApp/Resources/ru-RU/Resources.resw
++++ b/src/cascadia/TerminalApp/Resources/ru-RU/Resources.resw
+@@ -929,4 +929,16 @@
+   <data name="InvalidRegex" xml:space="preserve">
+     <value>Обнаружено недопустимое регулярное выражение.</value>
+   </data>
++  <data name="LFWaitingAge" xml:space="preserve">
++    <value>Ждёт ответа</value>
++  </data>
++  <data name="LFErrorAge" xml:space="preserve">
++    <value>Ошибка</value>
++  </data>
++  <data name="LFLessThanMinute" xml:space="preserve">
++    <value>меньше минуты</value>
++  </data>
++  <data name="LFMinuteUnit" xml:space="preserve">
++    <value>мин</value>
++  </data>
+ </root>
+\ No newline at end of file
+diff --git a/src/cascadia/TerminalApp/Tab.cpp b/src/cascadia/TerminalApp/Tab.cpp
+--- a/src/cascadia/TerminalApp/Tab.cpp
++++ b/src/cascadia/TerminalApp/Tab.cpp
+@@ -158,15 +158,29 @@
+     void Tab::_ShowCompletion(const uint32_t paneId)
+     {
+         ASSERT_UI_THREAD();
+-        if (_contentEvents.find(paneId) == _contentEvents.end() || GetCombinedTaskbarState().State() != 0)
++        if (const auto it = _contentEvents.find(paneId); it != _contentEvents.end())
++        {
++            it->second.signal.completed = true;
++            // Another pane can keep this hidden. The first idle frame will
++            // reveal it without requiring a second completion from the agent.
++            _UpdateAttention();
++            if (_completionTimer.IsEnabled())
++            {
++                _completionTimer.Stop();
++                _completionTimer.Start();
++            }
++        }
++    }
++
++    void Tab::_SetCompletionVisible(const bool visible)
++    {
++        if (_tabStatus.IsAgentComplete() == visible)
+         {
+             return;
+         }
+-
+         _completionTimer.Stop();
+-        _completedPane = paneId;
+-        _tabStatus.IsAgentComplete(true);
+-        if (_focused())
++        _tabStatus.IsAgentComplete(visible);
++        if (visible && _focused())
+         {
+             // The user can already see this tab. Background tabs keep the
+             // badge until the next visit and need no running timer.
+@@ -181,12 +195,11 @@
+ 
+     void Tab::_ClearCompletion()
+     {
+-        if (_completedPane)
+-        {
+-            _completionTimer.Stop();
+-            _completedPane.reset();
+-            _tabStatus.IsAgentComplete(false);
+-        }
++        for (auto& entry : _contentEvents)
++        {
++            entry.second.signal.completed = false;
++        }
++        _SetCompletionVisible(false);
+     }
+ 
+     void Tab::_CompletionTimerTick(const Windows::Foundation::IInspectable& /*sender*/, const Windows::Foundation::IInspectable& /*e*/)
+@@ -222,14 +235,26 @@
+         waiting.reserve(_waitingPanes.size());
+         auto hasError = false;
+         auto reminder = false;
++        auto completed = false;
++        auto busy = false;
+         if (_rootPane)
+         {
+             _rootPane->WalkTree([&](const auto& pane) {
+                 const auto content{ pane->GetContent() };
+                 const auto state = content ? content.TaskbarState() : 0;
++                const auto id = pane->Id().value_or(std::numeric_limits<uint32_t>::max());
++                if (content)
++                {
++                    busy = busy || state != 0;
++                    if (const auto it = _contentEvents.find(id); it != _contentEvents.end())
++                    {
++                        auto& signal = it->second.signal;
++                        signal.Update(state);
++                        completed = completed || signal.completed;
++                    }
++                }
+                 if (state == 2 || state == 4)
+                 {
+-                    const auto id = pane->Id().value_or(std::numeric_limits<uint32_t>::max());
+                     waiting.emplace_back(id, state);
+                     hasError = hasError || state == 2;
+                     if (_attentionSeen && state == 4)
+@@ -262,6 +287,8 @@
+             });
+         }
+ 
++        _SetCompletionVisible(completed && !busy);
++
+         // Repeated progress alone never starts a second blink.
+         auto newSignal = reminder && !_focused();
+         if (waiting != _waitingPanes)
+@@ -566,6 +593,31 @@
+         _UpdateToolTip();
+     }
+ 
++    // Prefer the oldest error, then the oldest question. Do not run a
++    // timer for elapsed text. Clock changes cannot affect waiting time.
++    hstring Tab::_WaitingHint() const
++    {
++        const PaneSignal* oldest = nullptr;
++        for (const auto& entry : _contentEvents)
++        {
++            const auto& signal = entry.second.signal;
++            if ((signal.state == 2 || signal.state == 4) &&
++                (!oldest || signal.state < oldest->state || (signal.state == oldest->state && signal.since < oldest->since)))
++            {
++                oldest = &signal;
++            }
++        }
++        if (!oldest)
++        {
++            return {};
++        }
++        const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(PaneSignal::Clock::now() - oldest->since).count();
++        const auto label = oldest->state == 2 ? RS_(L"LFErrorAge") : RS_(L"LFWaitingAge");
++        const auto age = minutes == 0 ? RS_(L"LFLessThanMinute") :
++                                        til::hstring_format(FMT_COMPILE(L"{} {}"), minutes, std::wstring_view(RS_(L"LFMinuteUnit")));
++        return til::hstring_format(FMT_COMPILE(L"{}: {}"), std::wstring_view(label), std::wstring_view(age));
++    }
++
+     // Method Description:
+     // - Sets tab tool tip to a concatenation of title and key chord
+     // Arguments:
+@@ -593,6 +645,26 @@
+ 
+         WUX::Controls::ToolTip toolTip{};
+         toolTip.Content(textBlock);
++        toolTip.Opened([weakThis = get_weak()](const IInspectable& sender, const WUX::RoutedEventArgs&) {
++            if (const auto tab = weakThis.get())
++            {
++                const auto block = sender.as<WUX::Controls::ToolTip>().Content().as<WUX::Controls::TextBlock>();
++                const auto lines = block.Inlines();
++                // Each opening reuses the original title and optional chord.
++                const auto baseCount = tab->_keyChord.empty() ? 1u : 3u;
++                while (lines.Size() > baseCount)
++                {
++                    lines.RemoveAtEnd();
++                }
++                if (const auto hint = tab->_WaitingHint(); !hint.empty())
++                {
++                    WUX::Documents::Run age;
++                    age.Text(hint);
++                    lines.Append(WUX::Documents::LineBreak{});
++                    lines.Append(age);
++                }
++            }
++        });
+         WUX::Controls::ToolTipService::SetToolTip(TabViewItem(), toolTip);
+     }
+ 
+@@ -1287,7 +1359,7 @@
+     // Arguments:
+     // - beforeActive: look at the panes before the active one
+     // - afterActive: look at the panes after the active one. With both, the
+-    //   active pane is looked at too.
++    //   active pane is looked at too. With neither, check only the active pane.
+     // Return Value:
+     // - the pane, or null if none waits
+     std::shared_ptr<Pane> Tab::_FindWaitingPane(const bool beforeActive, const bool afterActive) const
+@@ -1296,6 +1368,11 @@
+         if (_rootPane == nullptr)
+         {
+             return target;
++        }
++
++        if (!beforeActive && !afterActive)
++        {
++            return IsActivePaneWaiting() ? _activePane : nullptr;
+         }
+ 
+         auto pastActive = false;
+@@ -1355,6 +1432,12 @@
+                 UpdateZoom(target);
+             }
+         }
++        // Only an explicit waiting-pane jump moves the viewport. Never send
++        // End to a shell, or scroll other panes in a broadcast group.
++        if (const auto control = target->GetTerminalControl())
++        {
++            control.ScrollViewport(std::max(0, control.BufferHeight() - control.ViewHeight()));
++        }
+         return true;
+     }
+ 
+@@ -1448,11 +1531,14 @@
+         {
+             // revoke the event handlers by resetting the event struct
+             // and remove it from the map
+-            if (_completedPane == paneId)
+-            {
+-                _ClearCompletion();
+-            }
+-            _contentEvents.erase(paneId);
++            _contentEvents.erase(it);
++            // Re-evaluate the remaining panes after the tree finishes detaching.
++            std::ignore = DispatcherQueue::GetForCurrentThread().TryEnqueue([weakThis = get_weak()]() {
++                if (const auto tab = weakThis.get())
++                {
++                    tab->_UpdateProgressState();
++                }
++            });
+         }
+     }
+ 
+@@ -1663,8 +1749,6 @@
+         // Set the tab's progress ring to the active pane's progress
+         if (taskbarState > 0)
+         {
+-            // Activity and requests for action in any pane supersede a completion.
+-            _ClearCompletion();
+             if (taskbarState == 3)
+             {
+                 // 3 is the indeterminate state, set the progress ring as such
+diff --git a/src/cascadia/TerminalApp/Tab.h b/src/cascadia/TerminalApp/Tab.h
+--- a/src/cascadia/TerminalApp/Tab.h
++++ b/src/cascadia/TerminalApp/Tab.h
+@@ -176,8 +176,34 @@
+         winrt::event_token _colorClearedToken;
+         winrt::event_token _pickerClosedToken;
+ 
++        // Survives pane split/reorder with the content. Removed on detach.
++        struct PaneSignal
++        {
++            using Clock = std::chrono::steady_clock;
++            Clock::time_point since{};
++            uint64_t state{};
++            bool completed{};
++
++            void Update(const uint64_t current)
++            {
++                if (state != current)
++                {
++                    state = current;
++                    if (state == 2 || state == 4)
++                    {
++                        since = Clock::now();
++                    }
++                }
++                if (current != 0)
++                {
++                    completed = false;
++                }
++            }
++        };
++
+         struct ContentEventTokens
+         {
++            PaneSignal signal;
+             winrt::TerminalApp::IPaneContent::BellRequested_revoker BellRequested;
+             winrt::TerminalApp::IPaneContent::TitleChanged_revoker TitleChanged;
+             winrt::TerminalApp::IPaneContent::TabColorChanged_revoker TabColorChanged;
+@@ -212,7 +238,8 @@
+         void _Setup();
+ 
+         SafeDispatcherTimer _completionTimer;
+-        std::optional<uint32_t> _completedPane;
++        void _SetCompletionVisible(bool visible);
++        winrt::hstring _WaitingHint() const;
+         void _ShowCompletion(uint32_t paneId);
+         void _ClearCompletion();
+         void _CompletionTimerTick(const Windows::Foundation::IInspectable& sender, const Windows::Foundation::IInspectable& e);
+diff --git a/src/cascadia/WindowsTerminal/WindowEmperor.cpp b/src/cascadia/WindowsTerminal/WindowEmperor.cpp
+--- a/src/cascadia/WindowsTerminal/WindowEmperor.cpp
++++ b/src/cascadia/WindowsTerminal/WindowEmperor.cpp
+@@ -823,8 +823,9 @@
+         }
+     }
+ 
+-    const auto goToPane = beforeActive || afterActive;
+-    if (goToPane || showActive)
++    // When the current pane is the only one waiting, reveal it too.
++    const auto goToPane = beforeActive || afterActive || showActive || start->Logic().IsActivePaneWaiting();
++    if (goToPane)
+     {
+         behavior.ToggleVisibility(false);
+     }

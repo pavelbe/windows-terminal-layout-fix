@@ -1,0 +1,692 @@
+diff --git a/src/cascadia/TerminalApp/App.xaml b/src/cascadia/TerminalApp/App.xaml
+--- a/src/cascadia/TerminalApp/App.xaml
++++ b/src/cascadia/TerminalApp/App.xaml
+@@ -48,6 +48,31 @@
+                     <Thickness x:Key="TabViewHeaderPadding">0,0,0,0</Thickness>
+ 
+                     <Thickness x:Key="TabViewItemBorderThickness">1,1,1,0</Thickness>
++
++                    <!-- Only the coloured surface pulses. The two glyphs remain opaque. -->
++                    <DataTemplate x:Key="LFWaitingTabSignal">
++                        <Grid Grid.Column="1"
++                              HorizontalAlignment="Left"
++                              Width="32"
++                              IsHitTestVisible="False"
++                              Background="#101010"
++                              CornerRadius="7,0,0,0">
++                            <Border Background="#FFB300" CornerRadius="7,0,0,0" Margin="0,0,1,0" />
++                            <Grid Width="16" Height="16">
++                                <Ellipse Fill="#FFB300" Stroke="#101010" StrokeThickness="1.25" />
++                                <Path Data="M 5.5,5.5 C 5.6,2.1 11.1,2.4 10.6,5.8 C 10.4,7.5 8,7.3 8,9.3 M 8,11.7 L 8,11.9"
++                                      Stroke="#101010" StrokeThickness="1.85"
++                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
++                            </Grid>
++                            <Grid Width="16" Height="16" Visibility="Collapsed">
++                                <Border Background="#D4261B" CornerRadius="4"
++                                        BorderBrush="White" BorderThickness="1.25" />
++                                <Path Data="M 8,4 L 8,9 M 8,12 L 8,12.15"
++                                      Stroke="White" StrokeThickness="2"
++                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
++                            </Grid>
++                        </Grid>
++                    </DataTemplate>
+ 
+                     <!-- Overlay the selected header without changing its padding or input targets. -->
+                     <DataTemplate x:Key="LFSelectedTabOutline">
+diff --git a/src/cascadia/TerminalApp/Tab.cpp b/src/cascadia/TerminalApp/Tab.cpp
+--- a/src/cascadia/TerminalApp/Tab.cpp
++++ b/src/cascadia/TerminalApp/Tab.cpp
+@@ -6,6 +6,7 @@
+ #include "Tab.h"
+ #include "SettingsPaneContent.h"
+ #include "Tab.g.cpp"
++#include <winrt/Windows.UI.Xaml.Hosting.h>
+ #include "Utils.h"
+ #include "AppLogic.h"
+ #include "../../types/inc/ColorFix.hpp"
+@@ -210,31 +211,15 @@
+         }
+     }
+ 
+-    // Method Description:
+-    // - One phase of the attention blink: the tab is either lit in the attention
+-    //   color or shows its own color.
+-    // Arguments:
+-    // - sender, e: not used
+-    void Tab::_AttentionTimerTick(const Windows::Foundation::IInspectable& /*sender*/, const Windows::Foundation::IInspectable& /*e*/)
+-    {
+-        // Stop() does not cancel a tick already queued on the UI thread.
+-        if (_attentionColor && _attentionTimer.IsEnabled())
+-        {
+-            _SetAttentionLit(!_attentionLit);
+-        }
+-    }
+-
+-    // Method Description:
+-    // - Lights the tab of a pane that waits for its user: progress state 4
+-    //   (paused, amber) or 2 (error, red) in any pane. The selected tab
+-    //   keeps pulsing even when the prompt is below the visible scrollback.
+-    //   Visited background tabs stay lit until a reminder or a new signal.
++    // State 4 is a question, state 2 an error. Multiple panes share a single
++    // visual indicator. A new question never moves the viewport or focus.
+     void Tab::_UpdateAttention()
+     {
+         std::vector<std::pair<uint32_t, uint64_t>> waiting;
+         waiting.reserve(_waitingPanes.size());
+         auto hasError = false;
+         auto reminder = false;
++        auto steady = false;
+         auto completed = false;
+         auto busy = false;
+         if (_rootPane)
+@@ -275,6 +260,7 @@
+                             {
+                                 reminder = true;
+                             }
++                            steady = steady || (complete && marker == frames);
+                             const auto quarter = 1u << (progress / 25 - 1);
+                             frames = (frames | quarter | (quarter << 4)) & marker;
+                         }
+@@ -308,62 +294,199 @@
+         {
+             if (_attentionColor)
+             {
+-                _attentionTimer.Stop();
++                _HideSignal();
+                 _attentionSeen = false;
++                _reminderActive = false;
+                 _attentionColor.reset();
+-                _attentionLit = false;
+-                // Both phases can override the selected background.
+                 _RecalculateAndApplyTabColor();
+             }
+             return;
+         }
+ 
+-        const auto color = hasError ? til::color{ 0xFF, 0x3B, 0x30 } : til::color{ 0xFF, 0xB3, 0x00 };
+-        if (!_attentionColor || *_attentionColor != color)
+-        {
+-            _attentionColor = color;
+-            if (_attentionLit)
+-            {
+-                _RecalculateAndApplyTabColor();
+-            }
+-        }
+-
++        const auto first = !_attentionColor;
++        _attentionColor = hasError ? til::color{ 0xFF, 0x3B, 0x30 } : til::color{ 0xFF, 0xB3, 0x00 };
++        if (first)
++        {
++            // Restore the project hue if an older sender set the legacy OSC
++            // marker before the throttled progress event reached us.
++            _RecalculateAndApplyTabColor();
++        }
+         if (newSignal)
+         {
+             _steadyFrames.clear();
+             _attentionSeen = false;
+-            // The taskbar button flashes if another window has the focus.
+             TabRaiseVisualBell.raise();
+         }
+-
+-        if (_focused())
+-        {
+-            _attentionSeen = true;
++        // Only the watcher's return to alternating markers re-arms a focused
++        // dialog. Reports and asynchronous cards do not acquire a new timer.
++        if (reminder || steady || newSignal)
++        {
++            _reminderActive = reminder && _focused() && _windowActive;
+         }
+         _RefreshAttentionPulse();
+     }
+ 
++    void Tab::SetWindowActive(const bool active)
++    {
++        _windowActive = active;
++        _RefreshAttentionPulse();
++    }
++
++    void Tab::_LayoutSignal()
++    {
++        if (!_signalBlock)
++        {
++            return;
++        }
++        const auto width = TabViewItem().ActualWidth();
++        const auto strip = width < 92 ? 24.0 : (width < 135 ? 28.0 : 32.0);
++        _signalBlock.Width(strip);
++        _headerControl.Margin(WUX::Thickness{ strip - (width < 92 ? 9.0 : 5.0), 0, 0, 0 });
++    }
++
++    void Tab::_SetSignalPulse(bool pulse)
++    {
++        if (pulse)
++        {
++            // Terminal's disableAnimations governs dependent XAML animations.
++            // Respect the independent Windows accessibility setting here.
++            static thread_local const Windows::UI::ViewManagement::UISettings settings;
++            pulse = settings.AnimationsEnabled();
++        }
++        if (!_signalBlock || pulse == static_cast<bool>(_pulseClock))
++        {
++            return;
++        }
++        const auto surface = _signalBlock.Children().GetAt(0);
++        const auto visual = WUX::Hosting::ElementCompositionPreview::GetElementVisual(surface);
++        if (!pulse)
++        {
++            visual.StopAnimation(L"Opacity");
++            visual.Opacity(1.0f);
++            if (_pulseClock.use_count() == 1)
++            {
++                _pulseClock->StopAnimation(L"Pulse");
++            }
++            _pulseClock.reset();
++            return;
++        }
++
++        // All tabs on the same UI compositor read the same animated value,
++        // even if their signals arrive out of phase. Release it when idle.
++        static thread_local std::weak_ptr<PulseClock> common;
++        const auto compositor = visual.Compositor();
++        auto clock = common.lock();
++        if (!clock || clock->Compositor() != compositor)
++        {
++            clock = std::make_shared<PulseClock>(compositor.CreatePropertySet());
++            clock->InsertScalar(L"Pulse", 1.0f);
++            const auto ease = compositor.CreateCubicBezierEasingFunction({ 0.42f, 0.0f }, { 0.58f, 1.0f });
++            const auto cycle = compositor.CreateScalarKeyFrameAnimation();
++            cycle.InsertKeyFrame(0.0f, 1.0f);
++            cycle.InsertKeyFrame(0.5f, 0.12f, ease);
++            cycle.InsertKeyFrame(1.0f, 1.0f, ease);
++            cycle.Duration(std::chrono::milliseconds{ 1800 });
++            cycle.IterationBehavior(Windows::UI::Composition::AnimationIterationBehavior::Forever);
++            clock->StartAnimation(L"Pulse", cycle);
++            common = clock;
++        }
++        const auto link = compositor.CreateExpressionAnimation(L"source.Pulse");
++        link.SetReferenceParameter(L"source", *clock);
++        visual.StartAnimation(L"Opacity", link);
++        _pulseClock = std::move(clock);
++    }
++
++    void Tab::_HideSignal()
++    {
++        if (_signalBlock)
++        {
++            _SetSignalPulse(false);
++            if (const auto parent = _signalBlock.Parent().try_as<WUX::Controls::Grid>())
++            {
++                uint32_t index{};
++                const auto children = parent.Children();
++                if (children.IndexOf(_signalBlock, index))
++                {
++                    children.RemoveAt(index);
++                }
++            }
++            _signalBlock = nullptr;
++            _headerControl.Margin(WUX::Thickness{});
++        }
++    }
++
+     void Tab::_RefreshAttentionPulse()
+     {
+-        if (!_attentionColor)
++        if (!_attentionColor || !TabViewItem().IsLoaded())
+         {
+             return;
+         }
+-        if (_attentionSeen && !TabViewItem().IsSelected())
+-        {
+-            _attentionTimer.Stop();
+-            _SetAttentionLit(true);
+-        }
+-        else if (!_attentionTimer.IsEnabled())
+-        {
+-            if (!_attentionTimer)
+-            {
+-                _attentionTimer.Interval(std::chrono::milliseconds(600));
+-                _attentionTimer.Tick({ get_weak(), &Tab::_AttentionTimerTick });
+-            }
+-            _SetAttentionLit(true);
+-            _attentionTimer.Start();
+-        }
++
++        const auto error = _attentionColor->g == 0x3B;
++        if (!_signalBlock)
++        {
++            const auto item = TabViewItem();
++            if (Media::VisualTreeHelper::GetChildrenCount(item) == 0)
++            {
++                return;
++            }
++            const auto root = Media::VisualTreeHelper::GetChild(item, 0).try_as<WUX::Controls::Grid>();
++            if (!root || root.Name() != L"LayoutRoot" || root.ColumnDefinitions().Size() != 3)
++            {
++                return;
++            }
++            const auto resources = Application::Current().Resources();
++            const auto key = box_value(L"LFWaitingTabSignal");
++            if (!resources.HasKey(key))
++            {
++                return;
++            }
++            _signalBlock = resources.Lookup(key).as<WUX::DataTemplate>().LoadContent().as<WUX::Controls::Grid>();
++            const auto children = root.Children();
++            auto at = children.Size();
++            for (uint32_t i = 0; i < children.Size(); ++i)
++            {
++                const auto border = children.GetAt(i).try_as<WUX::Controls::Border>();
++                if (border && border.Name() == L"LFSelectedTabFrame")
++                {
++                    at = i;
++                    break;
++                }
++            }
++            children.InsertAt(at, _signalBlock);
++            _LayoutSignal();
++            _showingError = false;
++        }
++        if (_showingError != error)
++        {
++            const auto parts = _signalBlock.Children();
++            parts.GetAt(0).as<WUX::Controls::Border>().Background(Media::SolidColorBrush{ static_cast<Windows::UI::Color>(*_attentionColor) });
++            parts.GetAt(1).Visibility(error ? Visibility::Collapsed : Visibility::Visible);
++            parts.GetAt(2).Visibility(error ? Visibility::Visible : Visibility::Collapsed);
++            _showingError = error;
++        }
++        // Keep the native ring as a fallback if the template is unavailable.
++        _tabStatus.IsProgressRingActive(false);
++
++        const auto selected = TabViewItem().IsSelected();
++        auto pulse = !_attentionSeen;
++        if (selected)
++        {
++            const auto reading = _windowActive && _focused() && IsActivePaneWaiting();
++            if (reading)
++            {
++                _attentionSeen = true;
++            }
++            pulse = !reading || _waitingPanes.size() > 1 || _reminderActive;
++            if (!pulse)
++            {
++                if (const auto control = GetActiveTerminalControl())
++                {
++                    pulse = control.ScrollOffset() < control.BufferHeight() - control.ViewHeight();
++                }
++            }
++        }
++        _SetSignalPulse(pulse);
+     }
+ 
+     // Method Description:
+@@ -399,15 +522,6 @@
+         _tabStatus.ProgressRingTrackBrush(Media::SolidColorBrush{ static_cast<winrt::Windows::UI::Color>(color.with_alpha(0x40)) });
+     }
+ 
+-    void Tab::_SetAttentionLit(const bool lit)
+-    {
+-        if (_attentionLit != lit)
+-        {
+-            _attentionLit = lit;
+-            _RecalculateAndApplyTabColor();
+-        }
+-    }
+-
+     // WinUI 2.8 places the header in the middle column of LayoutRoot.
+     // Keep its native background, hover states and close button intact.
+     static void _syncSelectedTabOutline(const MUX::Controls::TabViewItem& item)
+@@ -458,8 +572,24 @@
+         TabViewItem(::winrt::MUX::Controls::TabViewItem{});
+ 
+         // Selection persists when the window loses focus. No per-frame work.
+-        TabViewItem().Loaded([](const Windows::Foundation::IInspectable& sender, const WUX::RoutedEventArgs&) {
++        TabViewItem().Loaded([weakThis = get_weak()](const Windows::Foundation::IInspectable& sender, const WUX::RoutedEventArgs&) {
+             _syncSelectedTabOutline(sender.as<MUX::Controls::TabViewItem>());
++            if (const auto tab = weakThis.get())
++            {
++                tab->_RefreshAttentionPulse();
++            }
++        });
++        TabViewItem().Unloaded([weakThis = get_weak()](auto&&, auto&&) {
++            if (const auto tab = weakThis.get(); tab && !tab->TabViewItem().IsLoaded())
++            {
++                tab->_HideSignal();
++            }
++        });
++        TabViewItem().SizeChanged([weakThis = get_weak()](auto&&, auto&&) {
++            if (const auto tab = weakThis.get())
++            {
++                tab->_LayoutSignal();
++            }
+         });
+         TabViewItem().RegisterPropertyChangedCallback(WUX::Controls::Primitives::SelectorItem::IsSelectedProperty(), [weakThis = get_weak()](const WUX::DependencyObject& sender, const WUX::DependencyProperty&) {
+             _syncSelectedTabOutline(sender.as<MUX::Controls::TabViewItem>());
+@@ -1542,6 +1672,31 @@
+         }
+     }
+ 
++    // The watcher writes the OSC color and paused progress together. Read
++    // the live state here, before the throttled progress callback. Real
++    // amber and red launch colors must remain valid while the pane is idle.
++    static void _readProjectColor(const TerminalApp::IPaneContent& content,
++                                  std::optional<Windows::UI::Color>& project)
++    {
++        if (const auto color = content.TabColor())
++        {
++            const auto value = color.Value();
++            if (_signalMarker(til::color{ value }))
++            {
++                const auto state = content.TaskbarState();
++                if (state == 4 || state == 2)
++                {
++                    return;
++                }
++            }
++            project = value;
++        }
++        else
++        {
++            project.reset();
++        }
++    }
++
+     // Method Description:
+     // - Register any event handlers that we may need with the given TermControl.
+     //   This should be called on each and every TermControl that we add to the tree
+@@ -1558,6 +1713,10 @@
+         auto weakThis{ get_weak() };
+         auto dispatcher = DispatcherQueue::GetForCurrentThread();
+         ContentEventTokens events{};
++        // An already waiting pane may attach before we have seen its
++        // normal color. An explicit reset must still restore the theme.
++        events.projectColor = _projectTabColor;
++        _readProjectColor(content, events.projectColor);
+ 
+         auto throttledTitleChanged = std::make_shared<ThrottledFunc<>>(
+             dispatcher,
+@@ -1600,14 +1759,24 @@
+ 
+         events.TabColorChanged = content.TabColorChanged(
+             winrt::auto_revoke,
+-            [dispatcher, weakThis](auto&&, auto&&) -> safe_void_coroutine {
++            [dispatcher, weakThis, paneId](TerminalApp::IPaneContent sender, auto&&) -> safe_void_coroutine {
+                 const auto weakThisCopy = weakThis;
++                const auto id = paneId;
+                 co_await wil::resume_foreground(dispatcher);
+-                if (auto tab{ weakThisCopy.get() })
+-                {
+-                    // The control's tabColor changed, but it is not necessarily the
+-                    // active control in this tab. We'll just recalculate the
+-                    // current color anyways.
++                if (const auto tab = weakThisCopy.get())
++                {
++                    // Inactive panes may already be showing the legacy marker
++                    // by the time the user jumps to their prompt.
++                    const auto it = tab->_contentEvents.find(id);
++                    if (it == tab->_contentEvents.end())
++                    {
++                        co_return;
++                    }
++                    if (!tab->_activePane || tab->_activePane->Id() != id)
++                    {
++                        _readProjectColor(sender, it->second.projectColor);
++                        co_return;
++                    }
+                     tab->_RecalculateAndApplyTabColor();
+                     tab->_tabStatus.TabColorIndicator(tab->GetTabColor().value_or(Windows::UI::Colors::Transparent()));
+                 }
+@@ -1679,6 +1848,12 @@
+         if (const auto& terminal{ content.try_as<TerminalApp::TerminalPaneContent>() })
+         {
+             events.RestartTerminalRequested = terminal.RestartTerminalRequested(winrt::auto_revoke, { get_weak(), &Tab::_bubbleRestartTerminalRequested });
++            events.ScrollbackChanged = terminal.GetTermControl().ScrollbackChanged(winrt::auto_revoke, [weakThis](auto&&, auto&&) {
++                if (const auto tab = weakThis.get(); tab && tab->_attentionColor && tab->TabViewItem().IsSelected())
++                {
++                    tab->_RefreshAttentionPulse();
++                }
++            });
+             events.AgentCompleted = terminal.GetTermControl().AgentCompleted(
+                 winrt::auto_revoke,
+                 [dispatcher, weakThis, paneId](auto&&, auto&&) {
+@@ -1764,7 +1939,7 @@
+             }
+             // Hide the tab icon (the progress ring is placed over it)
+             HideIcon(true);
+-            _tabStatus.IsProgressRingActive(true);
++            _tabStatus.IsProgressRingActive((taskbarState != 2 && taskbarState != 4) || !_signalBlock);
+         }
+         else
+         {
+@@ -1916,6 +2091,7 @@
+                     }
+                 }
+                 tab->_focusState = WUX::FocusState::Programmatic;
++                tab->_RefreshAttentionPulse();
+                 tab->_ClearCompletion();
+                 // This tab has gained focus, remove the bell indicator if it is active
+                 if (tab->_tabStatus.BellIndicator())
+@@ -1933,6 +2109,7 @@
+             {
+                 // update this tab's focus state
+                 tab->_focusState = WUX::FocusState::Unfocused;
++                tab->_RefreshAttentionPulse();
+             }
+         });
+ 
+@@ -2369,10 +2546,12 @@
+         std::optional<winrt::Windows::UI::Color> contentTabColor;
+         if (const auto& content{ GetActiveContent() })
+         {
+-            if (const auto color = content.TabColor())
+-            {
+-                contentTabColor = color.Value();
+-            }
++            const auto id = _activePane ? _activePane->Id() : std::nullopt;
++            const auto it = id ? _contentEvents.find(*id) : _contentEvents.end();
++            auto& project = it != _contentEvents.end() ? it->second.projectColor : _projectTabColor;
++            _readProjectColor(content, project);
++            contentTabColor = project;
++            _projectTabColor = project;
+         }
+ 
+         // A Tab's color will be the result of layering a variety of sources,
+@@ -2783,38 +2962,8 @@
+         // color specified in the profile. If neither of those were set,
+         // then look to _themeColor to see if there's a value there.
+         // Otherwise, clear our color, falling back to the TabView defaults.
+-        // A lit attention signal goes before all of them.
+         auto currentColor = GetTabColor();
+-        // The sender also pulses OSC 4;264 for older terminals. Keep its
+-        // independent clock out of the dark half of the native blink.
+-        const auto activeId = _activePane ? _activePane->Id() : std::nullopt;
+-        if (!_runtimeTabColor)
+-        {
+-            if (!currentColor || !_signalMarker(til::color{ currentColor.value() }))
+-            {
+-                _projectTabColor = currentColor;
+-                _projectTabPane = activeId;
+-            }
+-            else if (_attentionColor && activeId && _projectTabPane == activeId)
+-            {
+-                currentColor = _projectTabColor;
+-            }
+-        }
+-        if (_attentionLit && _attentionColor)
+-        {
+-            _ApplyTabColorOnUIThread(*_attentionColor);
+-        }
+-        else if (_attentionColor && TabViewItem().IsSelected())
+-        {
+-            // Dim the project hue so even a pinned amber or red tab pulses.
+-            // Only the header changes. Leave the actual tab color untouched.
+-            const auto base = currentColor.value_or(Windows::UI::Colors::Black());
+-            const til::color shade{ static_cast<uint8_t>(base.R / 3),
+-                                    static_cast<uint8_t>(base.G / 3),
+-                                    static_cast<uint8_t>(base.B / 3) };
+-            _ApplyTabColorOnUIThread(shade);
+-        }
+-        else if (currentColor.has_value())
++        if (currentColor.has_value())
+         {
+             _ApplyTabColorOnUIThread(currentColor.value());
+         }
+@@ -2908,14 +3057,12 @@
+         selectedTabBrush.Color(color);
+ 
+         // Start with the current tab color, set to Opacity=.3
+-        // Keep the lit phase at full brightness on background tabs too.
+-        auto deselectedTabColor = _attentionLit ? color : color.with_alpha(77); // 255 * .3 = 77
++        auto deselectedTabColor = color.with_alpha(77); // 255 * .3 = 77
+ 
+         // If we DON'T have a color set from the color picker, or the profile's
+         // tabColor, but we do have a unfocused color in the theme, use the
+         // unfocused theme color here instead.
+-        if (!_attentionLit &&
+-            !GetTabColor().has_value() &&
++        if (!GetTabColor().has_value() &&
+             _unfocusedThemeColor != nullptr)
+         {
+             // Safely get the active control's brush.
+diff --git a/src/cascadia/TerminalApp/Tab.h b/src/cascadia/TerminalApp/Tab.h
+--- a/src/cascadia/TerminalApp/Tab.h
++++ b/src/cascadia/TerminalApp/Tab.h
+@@ -6,6 +6,7 @@
+ #include "ColorPickupFlyout.h"
+ #include "Tab.h"
+ #include "Tab.g.h"
++#include <winrt/Windows.UI.Composition.h>
+ 
+ // fwdecl unittest classes
+ namespace TerminalAppLocalTests
+@@ -30,6 +31,7 @@
+         void Focus(winrt::Windows::UI::Xaml::FocusState focusState);
+ 
+         void Scroll(const int delta);
++        void SetWindowActive(bool active);
+ 
+         std::shared_ptr<Pane> DetachRoot();
+         std::shared_ptr<Pane> DetachPane();
+@@ -204,6 +206,7 @@
+         struct ContentEventTokens
+         {
+             PaneSignal signal;
++            std::optional<winrt::Windows::UI::Color> projectColor;
+             winrt::TerminalApp::IPaneContent::BellRequested_revoker BellRequested;
+             winrt::TerminalApp::IPaneContent::TitleChanged_revoker TitleChanged;
+             winrt::TerminalApp::IPaneContent::TabColorChanged_revoker TabColorChanged;
+@@ -215,6 +218,7 @@
+             // These events literally only apply if the content is a TermControl.
+             winrt::Microsoft::Terminal::Control::TermControl::KeySent_revoker KeySent;
+             winrt::Microsoft::Terminal::Control::TermControl::AgentCompleted_revoker AgentCompleted;
++            winrt::Microsoft::Terminal::Control::TermControl::ScrollbackChanged_revoker ScrollbackChanged;
+             winrt::Microsoft::Terminal::Control::TermControl::CharSent_revoker CharSent;
+             winrt::Microsoft::Terminal::Control::TermControl::StringSent_revoker StringSent;
+ 
+@@ -247,22 +251,25 @@
+         SafeDispatcherTimer _bellIndicatorTimer;
+         void _BellIndicatorTimerTick(const Windows::Foundation::IInspectable& sender, const Windows::Foundation::IInspectable& e);
+ 
+-        // Owner patch: a tab that waits for its user (OSC 9;4 state 2 or 4 in any
+-        // pane) pulses while selected or unseen, then stays lit in the background.
+-        SafeDispatcherTimer _attentionTimer;
++        // A shared compositor clock drives only the waiting tabs' colour layers.
++        using PulseClock = winrt::Windows::UI::Composition::CompositionPropertySet;
++        std::shared_ptr<PulseClock> _pulseClock;
++        winrt::Windows::UI::Xaml::Controls::Grid _signalBlock{ nullptr };
++        bool _windowActive{ false };
++        bool _reminderActive{ false };
++        bool _showingError{ false };
+         std::optional<til::color> _attentionColor{};
+         std::vector<std::pair<uint32_t, uint64_t>> _waitingPanes;
+         // Quarter-ring frames observed in one steady alert color, by pane.
+         std::unordered_map<uint32_t, unsigned> _steadyFrames;
+         std::optional<winrt::Windows::UI::Color> _projectTabColor;
+-        std::optional<uint32_t> _projectTabPane;
+-        bool _attentionLit{ false };
+         bool _attentionSeen{ false };
+-        void _AttentionTimerTick(const Windows::Foundation::IInspectable& sender, const Windows::Foundation::IInspectable& e);
++        void _LayoutSignal();
++        void _SetSignalPulse(bool pulse);
++        void _HideSignal();
+         void _UpdateAttention();
+         void _RefreshAttentionPulse();
+         std::shared_ptr<Pane> _FindWaitingPane(const bool beforeActive, const bool afterActive) const;
+-        void _SetAttentionLit(const bool lit);
+ 
+         // Owner patch: the progress ring stays visible on a tab of any color.
+         std::optional<til::color> _selectedBackground{};
+diff --git a/src/cascadia/TerminalApp/TabManagement.cpp b/src/cascadia/TerminalApp/TabManagement.cpp
+--- a/src/cascadia/TerminalApp/TabManagement.cpp
++++ b/src/cascadia/TerminalApp/TabManagement.cpp
+@@ -980,6 +980,7 @@
+             auto tabImpl = _GetTabImpl(tab);
+             if (tabImpl)
+             {
++                tabImpl->SetWindowActive(_activated);
+                 auto profile = tabImpl->GetFocusedProfile();
+                 _UpdateBackground(profile);
+             }
+diff --git a/src/cascadia/TerminalApp/TerminalPage.cpp b/src/cascadia/TerminalApp/TerminalPage.cpp
+--- a/src/cascadia/TerminalApp/TerminalPage.cpp
++++ b/src/cascadia/TerminalApp/TerminalPage.cpp
+@@ -5348,6 +5348,10 @@
+         // Stash if we're activated. Use that when we reload
+         // the settings, change active panes, etc.
+         _activated = activated;
++        if (const auto tab = _GetFocusedTabImpl())
++        {
++            tab->SetWindowActive(activated);
++        }
+         _updateThemeColors();
+ 
+         _adjustProcessPriorityThrottled->Run();
+diff --git a/src/cascadia/TerminalControl/TermControl.cpp b/src/cascadia/TerminalControl/TermControl.cpp
+--- a/src/cascadia/TerminalControl/TermControl.cpp
++++ b/src/cascadia/TerminalControl/TermControl.cpp
+@@ -569,6 +569,15 @@
+         scrollBar.LargeChange(std::max(update.newViewportSize - 1, 0.));
+ 
+         _isInternalScrollBarUpdate = false;
++
++        // Both pointer scrolling and core output reach this UI callback.
++        // Notify the tab only when entering or leaving scrollback.
++        const auto inHistory = update.newValue.value_or(scrollBar.Value()) + 0.5 < update.newMaximum;
++        if (_inScrollback != inHistory)
++        {
++            _inScrollback = inHistory;
++            ScrollbackChanged.raise(*this, nullptr);
++        }
+ 
+         if (_showMarksInScrollbar && scrollBar.Visibility() == Visibility::Visible)
+         {
+diff --git a/src/cascadia/TerminalControl/TermControl.h b/src/cascadia/TerminalControl/TermControl.h
+--- a/src/cascadia/TerminalControl/TermControl.h
++++ b/src/cascadia/TerminalControl/TermControl.h
+@@ -214,6 +214,7 @@
+         til::typed_event<IInspectable, IInspectable> FocusFollowMouseRequested;
+         til::typed_event<Control::TermControl, Windows::UI::Xaml::RoutedEventArgs> Initialized;
+         til::typed_event<> WarningBell;
++        til::typed_event<> ScrollbackChanged;
+         til::typed_event<IInspectable, Control::KeySentEventArgs> KeySent;
+         til::typed_event<IInspectable, Control::CharSentEventArgs> CharSent;
+         til::typed_event<IInspectable, Control::StringSentEventArgs> StringSent;
+@@ -303,6 +304,7 @@
+         std::shared_ptr<ThrottledFunc<ScrollBarUpdate>> _updateScrollBar;
+ 
+         bool _isInternalScrollBarUpdate;
++        bool _inScrollback{ false };
+ 
+         // Auto scroll occurs when user, while selecting, drags cursor outside
+         // viewport. View is then scrolled to 'follow' the cursor.
+diff --git a/src/cascadia/TerminalControl/TermControl.idl b/src/cascadia/TerminalControl/TermControl.idl
+--- a/src/cascadia/TerminalControl/TermControl.idl
++++ b/src/cascadia/TerminalControl/TermControl.idl
+@@ -171,5 +171,6 @@
+         // Frame palette entry before any starting tab color takes precedence.
+         Microsoft.Terminal.Core.OptionalColor ApplicationTabColor { get; };
+         event Windows.Foundation.TypedEventHandler<Object, Object> AgentCompleted;
++        event Windows.Foundation.TypedEventHandler<Object, Object> ScrollbackChanged;
+     }
+ }
