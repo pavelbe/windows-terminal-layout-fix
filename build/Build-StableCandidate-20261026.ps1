@@ -39,7 +39,7 @@ $VersioningBuildNumber = [int]$VersioningTagParts[2]
 $VersioningBuildRevision = [int]$VersioningTagParts[3]
 # Product/About version embedded in the new EXE/DLL; not a path or download URL.
 # The matching packager's -Destination selects a separate portable runtime folder.
-$VersioningLocalProductVersion = "$VersioningTagVersion-local-layoutfix-attn9"
+$VersioningLocalProductVersion = "$VersioningTagVersion-local-layoutfix-attn10"
 $VersioningFeedKey = 'TerminalDependencies'
 $VersioningOverlayPropsName = 'Directory.Build.props'
 $VersioningOverlayTargetsName = 'Directory.Build.targets'
@@ -57,6 +57,7 @@ $TaefExe = 'packages\Microsoft.Taef.10.100.251104001\build\Binaries\x64\te.exe'
 
 $ExpectedStatus = [ordered]@{
     'res/terminal.ico' = ' M'
+    'src/cascadia/TerminalApp/App.xaml' = ' M'
     'src/cascadia/TerminalApp/AppActionHandlers.cpp' = ' M'
     'src/cascadia/TerminalApp/Tab.cpp' = ' M'
     'src/cascadia/TerminalApp/Tab.h' = ' M'
@@ -110,8 +111,9 @@ $ExpectedStatus = [ordered]@{
 
 $ExpectedSourceHashes = [ordered]@{
     'res/terminal.ico' = '6a0a1ab4c869add88fd38761d945563d35d4836751e2fd38c040a7329b10cade'
+    'src/cascadia/TerminalApp/App.xaml' = 'fdb6ec21fc4446e80cdf934a515c4a8d73737689d15500b0cc9c2bbf3ac32988'
     'src/cascadia/TerminalApp/AppActionHandlers.cpp' = '6a089366a91fd1afae90f1a31573047320bc7924a58d0c80d0ef699b28b4962b'
-    'src/cascadia/TerminalApp/Tab.cpp' = '015797324404dd8e196cc9490ebfd3b8796ab8a5f1e583732baff685f9c3a262'
+    'src/cascadia/TerminalApp/Tab.cpp' = '5935e56d58550a9a72f46d2b4d81a0695ff2c3b71f4e7f182fc96370a8849620'
     'src/cascadia/TerminalApp/Tab.h' = '45f837ac4d99e1cd46057d0fe105c16b2ebe859274b6bf7d53b5f40a5f3d1b55'
     'src/cascadia/TerminalApp/TerminalAppLib.vcxproj' = '4a0e19b3cecfa5b3918f71b01bb496757a009138e81d17d29d22a50224001611'
     'src/cascadia/TerminalApp/TerminalPage.cpp' = 'e083a907b414ef22c7ae083bf96fc2ad33abf30d4116c79be1f7fa4242c4dd95'

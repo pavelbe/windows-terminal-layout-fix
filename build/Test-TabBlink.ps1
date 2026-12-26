@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory)][string]$PackageDirectory,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$ReceiptSha256,
     [switch]$Run,
-    [switch]$Completion
+    [switch]$Completion,
+    [switch]$Outline
 )
 
 Set-StrictMode -Version Latest
@@ -54,7 +55,18 @@ public static class TabProbe {
 }
 '@
 
-function Read-TabStrip {
+function Test-DoubleEdge($bitmap, [int]$x, [int]$y, [int]$dx, [int]$dy, [int]$depth) {
+    # Scan from outside in. UI Automation bounds include the native tab flares.
+    $previous = -1
+    for ($i = 0; $i -lt $depth; $i++) {
+        $rgb = $bitmap.GetPixel($x + $dx * $i, $y + $dy * $i).ToArgb() -band 0xffffff
+        if ($previous -eq 0xffffff -and $rgb -eq 0x0b0d12) { return $true }
+        $previous = $rgb
+    }
+    return $false
+}
+
+function Read-TabStrip([int]$expectedSelection = -1) {
     $bounds = [TabProbe]::Bounds($handle, $child.Id)
     $width = $bounds.right - $bounds.x
     $height = [int]($tabs[0].Current.BoundingRectangle.Bottom - $bounds.y) + 1
@@ -70,10 +82,25 @@ function Read-TabStrip {
                 if (![TabProbe]::PrintWindow($handle, $dc, 2)) { throw 'PrintWindow failed.' }
             } finally { $graphics.ReleaseHdc($dc) }
         } finally { $graphics.Dispose() }
+        $index = 0
         foreach ($tab in $tabs) {
             $r = $tab.Current.BoundingRectangle
             $x = $r.X - $bounds.x
             $y = $r.Y - $bounds.y
+            if ($Outline -and $expectedSelection -ge 0) {
+                $depth = [Math]::Ceiling($r.Height / 3)
+                $cx = [int]($x + $r.Width / 2)
+                $cy = [int]($y + $r.Height / 2)
+                $top = Test-DoubleEdge $bitmap $cx $y 0 1 $depth
+                $left = Test-DoubleEdge $bitmap $x $cy 1 0 $depth
+                $right = Test-DoubleEdge $bitmap ($x + $r.Width - 1) $cy -1 0 $depth
+                $bottom = Test-DoubleEdge $bitmap $cx ($y + $r.Height - 1) 0 -1 $depth
+                $selected = $index -eq $expectedSelection
+                if ($top -ne $selected -or $left -ne $selected -or $right -ne $selected -or $bottom) {
+                    throw "Tab $index selected=$selected outline top=$top left=$left right=$right bottom=$bottom"
+                }
+            }
+            $index++
             $color = $bitmap.GetPixel([int]($x + $r.Width * .71), [int]($y + $r.Height * .35))
             # Compare the ring area on an unchanged, fully lit background.
             $ink = 0
@@ -188,7 +215,10 @@ Send-Frame $blue 0 0
 [IO.File]::WriteAllText("$PSScriptRoot\$Role.ready", 'ready')
 $limit = [datetime]::UtcNow.AddSeconds(25)
 while (![IO.File]::Exists("$PSScriptRoot\start")) {
-    if ([datetime]::UtcNow -gt $limit -or [IO.File]::Exists("$PSScriptRoot\stop")) { exit 1 }
+    # A failed startup assertion still needs a clean exit so Terminal will
+    # close the synthetic tabs instead of keeping a failed shell open.
+    if ([IO.File]::Exists("$PSScriptRoot\stop")) { exit 0 }
+    if ([datetime]::UtcNow -gt $limit) { exit 1 }
     Start-Sleep -Milliseconds 50
 }
 $epoch = [long][IO.File]::ReadAllText("$PSScriptRoot\start")
@@ -226,6 +256,7 @@ for ($i = 0; $i -le 40; $i++) {
     $commands = foreach ($role in $roles) {
         $verb = switch ($role) {
             'Pinned' { 'new-tab --tabColor "#3366CC"' }
+            'Idle' { if ($Outline) { 'new-tab --tabColor "#FFCA45"' } else { 'new-tab' } }
             'Partner' { 'split-pane -V' }
             default { 'new-tab' }
         }
@@ -252,7 +283,7 @@ for ($i = 0; $i -le 40; $i++) {
         throw 'Expected four tabs with the last one selected.'
     }
     Start-Sleep -Milliseconds 400
-    $baseline = @(Read-TabStrip)
+    $baseline = @(Read-TabStrip 3)
     $epoch = [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds() + 300
     [IO.File]::WriteAllText("$root\go", "$epoch")
     [IO.File]::Move("$root\go", "$root\start")
@@ -263,16 +294,22 @@ for ($i = 0; $i -le 40; $i++) {
         $ms = [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds() - $epoch
         if ($ms -gt $duration) { break }
         if ($child.HasExited) { throw 'Unexpected early exit.' }
+        $verifyIndex = -1
         if ($phase -lt $visits -and $ms -ge (6000 + $phase * 1200)) {
             $null = [TabProbe]::Bounds($handle, $child.Id)
-            $selection = $tabs[@(0, 1, 3)[$phase]].GetCurrentPattern($pattern)
+            $verifyIndex = @(0, 1, 3)[$phase]
+            $selection = $tabs[$verifyIndex].GetCurrentPattern($pattern)
             $selection.Select()
             Start-Sleep -Milliseconds 85
             if (!$selection.Current.IsSelected) { throw 'Tab selection failed.' }
             $phase++
         }
-        [pscustomobject]@{ ms = $ms; strip = @(Read-TabStrip) }
+        [pscustomobject]@{ ms = $ms; strip = @(Read-TabStrip $verifyIndex) }
         Start-Sleep -Milliseconds 115
+    }
+    if ($Outline) {
+        if ($phase -ne $visits) { throw 'Missing selection changes.' }
+        Write-Output "PASS selected tab outline on startup and after $phase selection changes"
     }
     if ($Completion) {
         Assert-Badge 0 100 1100 $false baseline

@@ -1,0 +1,115 @@
+diff --git a/src/cascadia/TerminalApp/App.xaml b/src/cascadia/TerminalApp/App.xaml
+--- a/src/cascadia/TerminalApp/App.xaml
++++ b/src/cascadia/TerminalApp/App.xaml
+@@ -48,6 +48,20 @@
+                     <Thickness x:Key="TabViewHeaderPadding">0,0,0,0</Thickness>
+ 
+                     <Thickness x:Key="TabViewItemBorderThickness">1,1,1,0</Thickness>
++
++                    <!-- Overlay the selected header without changing its padding or input targets. -->
++                    <DataTemplate x:Key="LFSelectedTabOutline">
++                        <Border x:Name="LFSelectedTabFrame"
++                                Grid.Column="1"
++                                IsHitTestVisible="False"
++                                BorderBrush="{ThemeResource LFSelectedTabOuterBrush}"
++                                BorderThickness="2,2,2,0"
++                                CornerRadius="8,8,0,0">
++                            <Border BorderBrush="{ThemeResource LFSelectedTabInnerBrush}"
++                                    BorderThickness="1,1,1,0"
++                                    CornerRadius="6,6,0,0" />
++                        </Border>
++                    </DataTemplate>
+ 
+                     <!--
+                         Disable the EntranceThemeTransition and AddDeleteThemeTransition for our muxc:TabView.
+@@ -167,6 +181,8 @@
+                     <ResourceDictionary.ThemeDictionaries>
+                         <ResourceDictionary x:Key="Dark">
+                             <!--  Define resources for Dark mode here  -->
++                            <SolidColorBrush x:Key="LFSelectedTabOuterBrush" Color="#FFFFFF" />
++                            <SolidColorBrush x:Key="LFSelectedTabInnerBrush" Color="#0B0D12" />
+ 
+                             <!--
+                                 Originally, we were using the raw value of
+@@ -199,6 +215,8 @@
+ 
+                         <ResourceDictionary x:Key="Light">
+                             <!--  Define resources for Light mode here  -->
++                            <SolidColorBrush x:Key="LFSelectedTabOuterBrush" Color="#FFFFFF" />
++                            <SolidColorBrush x:Key="LFSelectedTabInnerBrush" Color="#0B0D12" />
+ 
+                             <!--
+                                 GH #12398 has more history on this value, as well as GH #12400
+@@ -218,6 +236,8 @@
+ 
+                         <ResourceDictionary x:Key="HighContrast">
+                             <!--  Define resources for HighContrast mode here  -->
++                            <SolidColorBrush x:Key="LFSelectedTabOuterBrush" Color="{StaticResource SystemColorWindowTextColor}" />
++                            <SolidColorBrush x:Key="LFSelectedTabInnerBrush" Color="{StaticResource SystemColorWindowColor}" />
+ 
+                             <!--
+                                 MSFT:38264744
+diff --git a/src/cascadia/TerminalApp/Tab.cpp b/src/cascadia/TerminalApp/Tab.cpp
+--- a/src/cascadia/TerminalApp/Tab.cpp
++++ b/src/cascadia/TerminalApp/Tab.cpp
+@@ -370,6 +370,45 @@
+         }
+     }
+ 
++    // WinUI 2.8 places the header in the middle column of LayoutRoot.
++    // Keep its native background, hover states and close button intact.
++    static void _syncSelectedTabOutline(const MUX::Controls::TabViewItem& item)
++    {
++        if (!item.IsLoaded() || Media::VisualTreeHelper::GetChildrenCount(item) == 0)
++        {
++            return;
++        }
++
++        const auto root = Media::VisualTreeHelper::GetChild(item, 0).try_as<WUX::Controls::Grid>();
++        if (!root || root.Name() != L"LayoutRoot" || root.ColumnDefinitions().Size() != 3)
++        {
++            return;
++        }
++
++        // A tab can be unloaded and loaded with the same template when moved.
++        const auto selected = item.IsSelected();
++        const auto children = root.Children();
++        for (const auto& child : children)
++        {
++            if (const auto border = child.try_as<WUX::Controls::Border>(); border && border.Name() == L"LFSelectedTabFrame")
++            {
++                border.Visibility(selected ? WUX::Visibility::Visible : WUX::Visibility::Collapsed);
++                return;
++            }
++        }
++
++        if (selected)
++        {
++            const auto resources = Application::Current().Resources();
++            const auto key = box_value(L"LFSelectedTabOutline");
++            if (resources.HasKey(key))
++            {
++                const auto outline = resources.Lookup(key).as<WUX::DataTemplate>();
++                children.Append(outline.LoadContent().as<WUX::UIElement>());
++            }
++        }
++    }
++
+     // Method Description:
+     // - Initializes a TabViewItem for this Tab instance.
+     // Arguments:
+@@ -379,6 +418,14 @@
+     void Tab::_MakeTabViewItem()
+     {
+         TabViewItem(::winrt::MUX::Controls::TabViewItem{});
++
++        // Selection persists when the window loses focus. No per-frame work.
++        TabViewItem().Loaded([](const Windows::Foundation::IInspectable& sender, const WUX::RoutedEventArgs&) {
++            _syncSelectedTabOutline(sender.as<MUX::Controls::TabViewItem>());
++        });
++        TabViewItem().RegisterPropertyChangedCallback(WUX::Controls::Primitives::SelectorItem::IsSelectedProperty(), [](const WUX::DependencyObject& sender, const WUX::DependencyProperty&) {
++            _syncSelectedTabOutline(sender.as<MUX::Controls::TabViewItem>());
++        });
+ 
+         // GH#3609 If the tab was tapped, and no one else was around to handle
+         // it, then ask our parent to toss focus into the active control.
