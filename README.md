@@ -59,6 +59,11 @@ For independent left and right taskbar buttons, see the
 [two-monitor setup](docs/attn-completion-20261226.md#two-monitors).
 These local builds await owner acceptance.
 
+**Active tab comparison.** Save [Terminal-LF-active-tab.html](docs/Terminal-LF-active-tab.html)
+and open it locally in a browser. The four rows share one selection. Try the
+arrow keys, narrow tabs, similar colors and blinking alerts. The chosen design
+is **Б** (double outline). The demo runs offline and leaves Terminal unchanged.
+
 **Owner-tested clipboard candidate:** `paste1` adds quoted screenshot paths,
 per-pane broadcast paste boundaries and the original-tab binding across async
 clipboard access. The owner confirmed screenshots, multiple-image paste,

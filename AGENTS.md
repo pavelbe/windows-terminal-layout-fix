@@ -36,6 +36,8 @@ HCA owns `wt` and AI commands; read the
   rebuilt EXE or restamped archive receipt. If the live JSON already matches,
   do not create a copy or commit merely to record another check.
 - Preserve profile GUIDs, command lines and native input bindings unless requested.
+- Reuse docs/Terminal-LF-active-tab.html for the offline active tab comparison.
+  Keep the original four rows. The owner selected Б (double outline, row id `duo`).
 - Do not close Terminal/WSL or restart agents to test restoration without permission.
 - Use literal path-scoped Git writes and keep unrelated work untouched.
 - Changes to source or dependencies need new build and manual acceptance evidence.

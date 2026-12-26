@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>Активная вкладка · Terminal LF · Макет</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#141618;--line:#34383d;--ink:#f2f4f6;--sub:#b1bac1;--mint:#78e1ca;font:15px/1.45 "Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+body{margin:0 auto;width:min(100% - clamp(24px,5vw,120px),2480px);padding:clamp(16px,3.8vh,52px) 0}
+button,select{font:inherit;color:inherit;cursor:pointer}
+button{border:none;background:none;padding:0}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+header,.brand,.controls,label,.toolbar,.label,footer,.step,.swatches,.nav,.density{display:flex;align-items:center}
+header,.toolbar,footer{justify-content:space-between;gap:14px}
+.brand{font-size:13px;font-weight:600;letter-spacing:.02em;gap:10px;color:var(--sub)}
+.brand svg{height:26px;width:26px}
+.brand b{color:var(--ink)}
+.sep{width:1px;height:14px;background:#52575b}
+#reset{display:flex;align-items:center;gap:7px;padding:7px 10px;font-size:14px;color:var(--sub);border-radius:6px}
+#reset:hover,.step button:hover{background:#35393d;color:white}
+h1{font-size:clamp(25px,2.1vw,36px);line-height:1.16;font-weight:600;letter-spacing:-.03em;margin:19px 0 7px}
+p{margin:0;color:var(--sub)}
+.controls{margin:22px 0 0;padding:16px 0;gap:16px 32px;border-block:1px solid var(--line);font-size:14px;flex-wrap:wrap}
+label,.nav,.density{gap:10px}
+.density,.swatches,.step{flex-wrap:wrap}
+.group,.step{display:flex;background:#24272b;border:1px solid #393e43;border-radius:8px;padding:3px;gap:2px}
+.group button,.step button{font-size:14px;font-weight:500;min-height:29px;min-width:36px;border-radius:5px;padding:3px 11px}
+.group button:hover{background:#353a40}
+.group button[aria-pressed=true]{background:#c9f8ed;color:#0c312b}
+input{margin:0;width:17px;height:17px;accent-color:var(--mint);cursor:pointer}
+label{cursor:pointer}
+.swatches{gap:11px}
+.swatches span{margin-right:2px}
+.swatches button{height:23px;width:23px;border-radius:50%;background:var(--swatch);box-shadow:inset 0 0 0 1px #ffffff42;position:relative}
+.swatches button[aria-pressed=true]:after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid white}
+.swatches button:hover{outline:2px solid #aaa;outline-offset:2px}
+.swatches #auto{width:auto;height:29px;font-size:13px;border-radius:6px;padding:0 10px;background:#282c30}
+.swatches #auto[aria-pressed=true]{color:var(--mint);box-shadow:inset 0 0 0 1px var(--mint)}
+.swatches #auto:after{display:none}
+label:has(:disabled){opacity:.5;cursor:default}
+.toolbar{padding:16px 0 4px;flex-wrap:wrap}
+output{font-size:14px;color:#cad2d8;overflow-wrap:anywhere}
+.step{gap:1px}
+.step button{display:grid;place-items:center;padding:0;min-width:34px}
+.step svg,#reset svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#pos{min-width:65px;text-align:center;font-size:13px;font-variant-numeric:tabular-nums;color:#e3e7ed}
+#hint{font-size:13px}
+#rows{display:grid;gap:clamp(13px,2.3vh,28px);margin-top:10px}
+.label{gap:10px;margin-bottom:8px;flex-wrap:wrap;row-gap:4px}
+h2{font-size:15px;font-weight:600;margin:0}
+.index{color:var(--mint);font-size:14px;font-weight:650;width:1em}
+#base .index{color:var(--sub)}
+.note{color:var(--sub);font-size:13px}
+.strip{background:#2e2e2e;border-radius:9px 9px 0 0;padding:9px 7px 0;box-shadow:0 1px 0 #343638;overflow:hidden}
+.tabs{display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));gap:2px}
+.tab{height:32px;position:relative;display:flex;align-items:center;gap:8px;padding:0 10px 0 9px;min-width:0;border-radius:8px 8px 0 0;white-space:nowrap;overflow:hidden;background:var(--dim);color:#fff;font:12px/16px "Segoe UI",Arial,sans-serif;text-align:left;cursor:pointer}
+.tab:hover{background:var(--hover);color:var(--hoverink)}
+.tab[aria-pressed=true]{background:var(--color);color:var(--fg)}
+.tab:focus-visible{outline:1px dashed currentColor;outline-offset:-5px}
+.tab .name{display:block;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tab .icon{width:16px;height:16px;flex-shrink:0;display:block}
+.tab .x{width:12px;height:12px;flex-shrink:0}
+.tab .done{width:16px;height:16px;flex-shrink:0}
+.tab:not([aria-pressed=true]).call,.tab:not([aria-pressed=true]).error{background:#ffb300;color:#101010}
+.tab:not([aria-pressed=true]).error{background:#ff3b30}
+body.pulse .tab:is(.call,.error):not([aria-pressed=true]){background:var(--dim);color:white}
+.tab[aria-pressed=true]::after,.tab[aria-pressed=true]::before{content:"";pointer-events:none;position:absolute;inset:0;border-radius:8px 8px 0 0}
+#base .tab[aria-pressed=true]::after{border:1px solid #10101019;border-bottom:0}
+#edge .tab[aria-pressed=true]::after{border:solid var(--stroke);border-width:3px 2px 0}
+#duo .tab[aria-pressed=true]::before{border:solid #0b0d12;border-width:3px 3px 0}
+#duo .tab[aria-pressed=true]::after{border:solid #fff;border-width:2px 2px 0}
+#bar .tab[aria-pressed=true]::after{height:3px;background:var(--stroke);inset:0 8px auto;border-radius:0 0 2px 2px}
+body[data-narrow] .tab{padding-inline:7px;gap:5px}
+body[data-narrow] .tab .x{display:none}
+body[data-tiny] .tab{gap:4px;padding-inline:5px}
+body[data-tiny] .tab:has(.done) .icon{display:none}
+.canvas{background:#0c0c0c;height:clamp(18px,3.1vh,38px);border-radius:0 0 7px 7px}
+footer{margin-top:clamp(16px,3vh,32px);border-top:1px solid var(--line);padding-top:15px;flex-wrap:wrap;font-size:13px;color:var(--sub)}
+footer strong{color:var(--mint);font-weight:600}
+@media(max-height:820px) and (min-width:950px){body{padding:10px 0}h1{margin-top:4px}.controls{margin-top:14px;padding-block:10px;gap:12px 23px}.toolbar{padding-top:10px}#rows{gap:14px}.canvas{height:19px}footer{margin-top:16px;padding-top:10px}}
+@media(max-width:740px){body{font-size:14px}.controls{gap:15px 20px;margin-top:16px}.label{column-gap:7px}.note{font-size:12px}.toolbar{gap:8px}#hint{display:none}.group button{font-size:13px;padding:4px 8px}.swatches{gap:10px}.brand{gap:7px}.step button{min-width:28px}.step #pos{min-width:44px}.strip{padding-inline:3px}.canvas{height:15px}}
+@media(max-width:450px){.note{width:100%;margin-left:21px}.brand b{font-size:12px}#reset{font-size:12px;padding-inline:2px}.swatches{gap:9px}.swatches button{width:22px;height:22px}.controls{font-size:13px}.nav{gap:6px}.nav output{max-width:145px}label{gap:6px}.toolbar{padding-top:12px}.label{margin-bottom:6px}h2{font-size:14px}}
+@media(pointer:coarse){.tab{height:44px}.group button,.step button,#reset,label{min-height:44px}.swatches button{width:33px;height:33px}.swatches{row-gap:12px}}
+</style>
+</head>
+<body>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<symbol id="ubuntu" viewBox="0 0 16 16">
+<path fill="#e95420" d="M0 0h16v16H0z"/>
+<g fill="none" stroke="#fff" stroke-width="1.55"><circle cx="8" cy="8" r="4.25"/></g>
+<g fill="#fff" stroke="#e95420" stroke-width=".75">
+<circle cx="2.85" cy="8" r="1.9"/><circle cx="10.58" cy="3.54" r="1.9"/><circle cx="10.58" cy="12.46" r="1.9"/>
+</g>
+<path stroke="#e95420" stroke-width="1" d="M10 8h4M7 6.27 5 2.8m2 6.93L5 13.2"/>
+</symbol>
+<symbol id="ok" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" stroke="white" fill="#107c41"/><path d="m4 8 3 3 5-5.5" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+<symbol id="ring" viewBox="0 0 16 16"><g stroke="currentColor" fill="none" stroke-width="2.2"><circle cx="8" cy="8" r="6.5" opacity=".23"/><circle cx="8" cy="8" r="6.5" stroke-dasharray="27 14" transform="rotate(-90 8 8)"/></g></symbol>
+<symbol id="close" viewBox="0 0 12 12"><path d="M2 2l8 8m0-8-8 8" stroke="currentColor" stroke-width="1.1"/></symbol>
+</defs>
+</svg>
+<header>
+<div class="brand"><svg aria-hidden="true" viewBox="0 0 26 26"><rect width="26" height="26" rx="6" fill="#78e1ca"/><path fill="none" stroke="#142925" stroke-width="2.3" stroke-linejoin="round" d="m6 7 6 6-6 6m7-1h7"/></svg><b>Terminal LF</b><span class="sep"></span>Макет</div>
+<button id="reset"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2.4 7A5.7 5.7 0 1 1 4 12M2.4 2.5V7h4.5"/></svg>Сбросить</button>
+</header>
+<h1>Активная вкладка</h1>
+<p>Нажмите вкладку в любом ряду. Во всех четырёх рядах выбор изменится одновременно.</p>
+<div class="controls">
+<div class="density">Вкладки<div class="group" role="group" aria-label="Ширина вкладок">
+<button data-size="164" aria-pressed="true">Обычные</button><button data-size="106" aria-pressed="false">Узкие</button><button data-size="72" aria-pressed="false">Очень узкие</button>
+</div></div>
+<div class="swatches" role="group" aria-label="Цвет выбранной вкладки"><span>Цвет</span><button id="auto" title="Использовать цвет выбранного проекта">Авто</button></div>
+<label><input id="same" type="checkbox">Похожие цвета</label>
+<label><input id="signals" type="checkbox" checked>Сигналы агентов</label>
+<label><input id="blink" type="checkbox">Мигание</label>
+</div>
+<div class="toolbar">
+<div class="nav"><div class="step">
+<button id="prev" aria-label="Предыдущая вкладка"><svg viewBox="0 0 16 16"><path d="m10 3-5 5 5 5"/></svg></button>
+<span id="pos"></span>
+<button id="next" aria-label="Следующая вкладка"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></button>
+</div><output id="current" aria-live="polite"></output></div>
+<p id="hint">Для переключения подойдут и клавиши ← →</p>
+</div>
+<main id="rows"></main>
+<footer><span><strong>Попробуйте</strong> выбрать светлый цвет, затем включить узкие вкладки.</span>
+<span>Все вкладки и сигналы условные. Настройки Terminal не меняются.</span></footer>
+<script>
+'use strict';
+const q=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s));
+const rows=[['base','·','Сейчас','Только яркость'],['edge','А','Контрастная рамка','Сверху 3 px, по бокам 2 px. Цвет зависит от фона.'],['duo','Б','Двойная рамка','Белый кант 2 px с тёмной внутренней линией 1 px.'],['bar','В','Верхняя полоска','Только сверху, 3 px. Без боковых линий.']];
+const palette=[['Синий со снимка','#31476a'],['Фиолетовый','#7847be'],['Бирюзовый','#078177'],['Жёлтый','#ffca45'],['Светлый','#e8f1fb'],['Графит','#25262a']];
+const projects=['Проведи аудит','Проверь сборку','API · авторизация','Фоновые задачи','Переводы','Настройка WSL','Исправь поиск','Каталог услуг','Документация','Тесты корзины','Новый дизайн','Проверь отчёт','Мониторинг','Миграции','Сборка Windows','База данных','Настройки','Проверка почты','Обнови меню','Мобильная версия','Релиз','Синхронизация','Логи','Очередь','Аналитика','Права доступа','История заказов','Список команд','Форма оплаты','Новая вкладка','Проверка файлов','Фильтры','Локальный запуск','Сеть','Горячие клавиши'];
+const colors=['#31476a','#486648','#624f9b','#ae4748','#906822','#337aac','#347e75','#834064','#495dac','#657634','#925237','#6c5287'];
+let selected=0,total=0,targetWidth=164,offset=0,tone=-1,timer;
+function node(type,cls,text){const el=document.createElement(type);el.className=cls;if(text!==undefined)el.textContent=text;return el}
+function symbol(id,cls){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),use=document.createElementNS(ns,'use');svg.setAttribute('class',cls);svg.setAttribute('aria-hidden','true');use.setAttribute('href','#'+id);svg.append(use);return svg}
+const strips=rows.map(([id,n,head,desc])=>{
+ const row=node('section','row');row.id=id;
+ const label=node('div','label');label.append(node('span','index',n),node('h2','',head),node('span','note',desc));
+ const strip=node('div','strip'),tabs=node('div','tabs');tabs.role='group';tabs.setAttribute('aria-label',head);strip.append(tabs);
+ row.append(label,strip,node('div','canvas'));q('#rows').append(row);return tabs
+});
+const swatches=palette.map(([title,color],i)=>{
+ const b=node('button','tone');b.style.setProperty('--swatch',color);b.title=title;b.setAttribute('aria-label',title);
+ b.onclick=()=>{tone=i;paint()};q('.swatches').append(b);return b
+});
+function channels(hex){return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16))}
+function mix(rgb,alpha){return rgb.map(k=>Math.round(k*alpha+46*(1-alpha)))}
+function ink(rgb){
+ const v=rgb.map(k=>k/255).map(t=>t<=0.04045?t/12.92:Math.pow((t+.055)/1.055,2.4));
+ return .2126*v[0]+.7152*v[1]+.0722*v[2]>.179?'#000000':'#ffffff'
+}
+function select(index){selected=(index+total)%total;paint()}
+function project(index){return (index-offset+projects.length)%projects.length}
+function refreshPulse(){
+ clearInterval(timer);document.body.classList.remove('pulse');
+ q('#blink').disabled=!q('#signals').checked;
+ if(q('#blink').disabled)q('#blink').checked=false;
+ if(q('#blink').checked&&!document.hidden)timer=setInterval(()=>document.body.classList.toggle('pulse'),600)
+}
+function paint(){
+ all('[data-size]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.size===targetWidth));
+ swatches.forEach((s,i)=>s.setAttribute('aria-pressed',tone===i));
+ q('#auto').setAttribute('aria-pressed',tone===-1);
+ const selectedColor=tone===-1?colors[project(selected)%colors.length]:palette[tone][1];
+ q('#pos').textContent=(selected+1)+' / '+total;
+ q('#current').textContent=projects[project(selected)];
+ for(const strip of strips)Array.from(strip.children).forEach((tab,i)=>{
+   const active=i===selected,base=project(i),signals=q('#signals').checked;
+   const code=i-offset,call=signals&&code===(total<5?-1:2),error=signals&&total>9&&code===-4,done=signals&&code===(total<5?1:-2);
+   const color=active||q('#same').checked?selectedColor:colors[base%colors.length];
+   const raw=channels(color),hover=mix(raw,.6),fore=ink(raw);
+   tab.style.setProperty('--color',color);tab.style.setProperty('--dim','rgb('+mix(raw,77/255).join(',')+')');
+   tab.style.setProperty('--hover','rgb('+hover.join(',')+')');tab.style.setProperty('--hoverink',ink(hover));
+   tab.style.setProperty('--fg',fore);tab.style.setProperty('--stroke',fore);
+   tab.className='tab'+(call?' call':error?' error':'');
+   tab.setAttribute('aria-pressed',active);tab.tabIndex=active?0:-1;
+   const text=projects[base];tab.title=text+(done?' · готово':call?' · ждёт ответа':error?' · ошибка':'');tab.setAttribute('aria-label',tab.title);
+   tab.replaceChildren(symbol(!active&&(call||error)?'ring':'ubuntu','icon'));
+   if(done)tab.append(symbol('ok','done'));
+   tab.append(node('span','name',text),symbol('close','x'));
+ });
+}
+function layout(reset=false){
+ const w=strips[0].clientWidth,n=Math.min(projects.length,Math.max(3,Math.round((w+2)/(targetWidth+2))));
+ const width=(w+2)/n-2;
+ document.body.toggleAttribute('data-narrow',width<114);document.body.toggleAttribute('data-tiny',width<85);
+ if(!reset&&n===total)return;
+ const delta=selected-offset;
+ total=n;offset=Math.round((total-1)*.45);selected=reset?offset:Math.max(0,Math.min(n-1,offset+delta));
+ document.body.style.setProperty('--count',total);
+ for(const strip of strips){
+  const keep=strip.contains(document.activeElement);
+  strip.replaceChildren();
+  for(let i=0;i<total;i++){const tab=node('button','tab');tab.onclick=()=>select(i);strip.append(tab)}
+  if(keep)strip.children[selected].focus({preventScroll:true});
+ }
+ paint();
+}
+all('[data-size]').forEach(b=>b.onclick=()=>{targetWidth=+b.dataset.size;layout();paint()});
+q('#auto').onclick=()=>{tone=-1;paint()};
+q('#same').onchange=paint;
+q('#signals').onchange=()=>{refreshPulse();paint()};
+q('#blink').onchange=refreshPulse;
+document.addEventListener('visibilitychange',refreshPulse);
+q('#prev').onclick=()=>select(selected-1);q('#next').onclick=()=>select(selected+1);
+q('#reset').onclick=()=>{tone=-1;targetWidth=164;q('#signals').checked=true;q('#same').checked=false;q('#blink').checked=false;refreshPulse();layout(true);q('#reset').focus({preventScroll:true})};
+document.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||!['ArrowRight','ArrowLeft','Home','End'].includes(e.key))return;
+ const strip=e.target.closest('.tabs');
+ e.preventDefault();
+ select(e.key==='Home'?0:e.key==='End'?total-1:selected+(e.key==='ArrowRight'?1:-1));
+ if(strip)strip.children[selected].focus({preventScroll:true})
+});
+layout(true);window.addEventListener('resize',()=>layout());
+</script>
+</body>
+</html>
