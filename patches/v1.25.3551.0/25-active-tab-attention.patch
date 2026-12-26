@@ -1,0 +1,145 @@
+diff --git a/src/cascadia/TerminalApp/Tab.cpp b/src/cascadia/TerminalApp/Tab.cpp
+--- a/src/cascadia/TerminalApp/Tab.cpp
++++ b/src/cascadia/TerminalApp/Tab.cpp
+@@ -204,8 +204,8 @@
+     // - sender, e: not used
+     void Tab::_AttentionTimerTick(const Windows::Foundation::IInspectable& /*sender*/, const Windows::Foundation::IInspectable& /*e*/)
+     {
+-        // A tick can already be queued when the visit or clear stops the timer.
+-        if (_attentionColor && !_attentionSeen && !_focused())
++        // Stop() does not cancel a tick already queued on the UI thread.
++        if (_attentionColor && _attentionTimer.IsEnabled())
+         {
+             _SetAttentionLit(!_attentionLit);
+         }
+@@ -213,10 +213,9 @@
+ 
+     // Method Description:
+     // - Lights the tab of a pane that waits for its user: progress state 4
+-    //   (paused, amber) or 2 (error, red) in any pane. It blinks while the tab is
+-    //   not selected and has not been visited since the last signal, then stays
+-    //   lit in the background until the applications clear the state. A selected
+-    //   tab keeps its own color, its waiting panes have a colored frame.
++    //   (paused, amber) or 2 (error, red) in any pane. The selected tab
++    //   keeps pulsing even when the prompt is below the visible scrollback.
++    //   Visited background tabs stay lit until a reminder or a new signal.
+     void Tab::_UpdateAttention()
+     {
+         std::vector<std::pair<uint32_t, uint64_t>> waiting;
+@@ -280,10 +279,15 @@
+ 
+         if (_waitingPanes.empty())
+         {
+-            _attentionTimer.Stop();
+-            _attentionSeen = false;
+-            _attentionColor.reset();
+-            _SetAttentionLit(false);
++            if (_attentionColor)
++            {
++                _attentionTimer.Stop();
++                _attentionSeen = false;
++                _attentionColor.reset();
++                _attentionLit = false;
++                // Both phases can override the selected background.
++                _RecalculateAndApplyTabColor();
++            }
+             return;
+         }
+ 
+@@ -308,15 +312,22 @@
+         if (_focused())
+         {
+             _attentionSeen = true;
+-            _attentionTimer.Stop();
+-            _SetAttentionLit(false);
+-        }
+-        else if (_attentionSeen)
++        }
++        _RefreshAttentionPulse();
++    }
++
++    void Tab::_RefreshAttentionPulse()
++    {
++        if (!_attentionColor)
++        {
++            return;
++        }
++        if (_attentionSeen && !TabViewItem().IsSelected())
+         {
+             _attentionTimer.Stop();
+             _SetAttentionLit(true);
+         }
+-        else if (newSignal)
++        else if (!_attentionTimer.IsEnabled())
+         {
+             if (!_attentionTimer)
+             {
+@@ -423,8 +434,13 @@
+         TabViewItem().Loaded([](const Windows::Foundation::IInspectable& sender, const WUX::RoutedEventArgs&) {
+             _syncSelectedTabOutline(sender.as<MUX::Controls::TabViewItem>());
+         });
+-        TabViewItem().RegisterPropertyChangedCallback(WUX::Controls::Primitives::SelectorItem::IsSelectedProperty(), [](const WUX::DependencyObject& sender, const WUX::DependencyProperty&) {
++        TabViewItem().RegisterPropertyChangedCallback(WUX::Controls::Primitives::SelectorItem::IsSelectedProperty(), [weakThis = get_weak()](const WUX::DependencyObject& sender, const WUX::DependencyProperty&) {
+             _syncSelectedTabOutline(sender.as<MUX::Controls::TabViewItem>());
++            // Selection can change without another progress frame (static errors).
++            if (const auto tab = weakThis.get())
++            {
++                tab->_RefreshAttentionPulse();
++            }
+         });
+ 
+         // GH#3609 If the tab was tapped, and no one else was around to handle
+@@ -2695,7 +2711,7 @@
+                 _projectTabColor = currentColor;
+                 _projectTabPane = activeId;
+             }
+-            else if (_attentionColor && !_focused() && activeId && _projectTabPane == activeId)
++            else if (_attentionColor && activeId && _projectTabPane == activeId)
+             {
+                 currentColor = _projectTabColor;
+             }
+@@ -2703,6 +2719,16 @@
+         if (_attentionLit && _attentionColor)
+         {
+             _ApplyTabColorOnUIThread(*_attentionColor);
++        }
++        else if (_attentionColor && TabViewItem().IsSelected())
++        {
++            // Dim the project hue so even a pinned amber or red tab pulses.
++            // Only the header changes. Leave the actual tab color untouched.
++            const auto base = currentColor.value_or(Windows::UI::Colors::Black());
++            const til::color shade{ static_cast<uint8_t>(base.R / 3),
++                                    static_cast<uint8_t>(base.G / 3),
++                                    static_cast<uint8_t>(base.B / 3) };
++            _ApplyTabColorOnUIThread(shade);
+         }
+         else if (currentColor.has_value())
+         {
+@@ -2798,7 +2824,7 @@
+         selectedTabBrush.Color(color);
+ 
+         // Start with the current tab color, set to Opacity=.3
+-        // An attention signal is for a deselected tab: keep it at full brightness.
++        // Keep the lit phase at full brightness on background tabs too.
+         auto deselectedTabColor = _attentionLit ? color : color.with_alpha(77); // 255 * .3 = 77
+ 
+         // If we DON'T have a color set from the color picker, or the profile's
+diff --git a/src/cascadia/TerminalApp/Tab.h b/src/cascadia/TerminalApp/Tab.h
+--- a/src/cascadia/TerminalApp/Tab.h
++++ b/src/cascadia/TerminalApp/Tab.h
+@@ -221,7 +221,7 @@
+         void _BellIndicatorTimerTick(const Windows::Foundation::IInspectable& sender, const Windows::Foundation::IInspectable& e);
+ 
+         // Owner patch: a tab that waits for its user (OSC 9;4 state 2 or 4 in any
+-        // pane) blinks at full brightness until it is visited, then stays lit.
++        // pane) pulses while selected or unseen, then stays lit in the background.
+         SafeDispatcherTimer _attentionTimer;
+         std::optional<til::color> _attentionColor{};
+         std::vector<std::pair<uint32_t, uint64_t>> _waitingPanes;
+@@ -233,5 +233,6 @@
+         bool _attentionSeen{ false };
+         void _AttentionTimerTick(const Windows::Foundation::IInspectable& sender, const Windows::Foundation::IInspectable& e);
+         void _UpdateAttention();
++        void _RefreshAttentionPulse();
+         std::shared_ptr<Pane> _FindWaitingPane(const bool beforeActive, const bool afterActive) const;
+         void _SetAttentionLit(const bool lit);
