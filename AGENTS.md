@@ -15,14 +15,17 @@ HCA owns `wt` and AI commands; read the
   daily candidate is `lf-menu3` with the three menu patches. Read README.md for
   the runtime and patch order. Source identity and original hashes in
   build/original-build-receipt.json are historical; do not overwrite them.
-- The build recipe pins `lf-attn11` on `v1.25.3551.0` with numbered patches
-  01–25 and the square icon. Read docs/attn-active-20261226.md for evidence
+- The build recipe pins `lf-attn12` on `v1.25.3551.0` with numbered patches
+  01–27 and the square icon. Read docs/attn-edge-20261226.md for evidence
   and pending manual acceptance. Keep earlier candidate records historical.
   Run build/Test-PatchChain.py against the pinned tag before rebuilding.
   For attention changes check both ordinary and `--tabColor` tabs, including
   a repeat reminder after a visit. Run build/Test-TabBlink.ps1 with
-  -Run -Outline, then add -Active and -Completion in separate runs to check
-  the selected tab pulse and notification priority across split panes.
+  -Run -Outline -Edge, then add -Active, -Completion and -Jump separately to check
+  the selected tab pulse, notification priority and split pane colors.
+  Run build/Test-Attention.py and build/Test-WaitingNavigation.py against
+  the prepared native files. Keep the offline signal comparison in
+  docs/Terminal-LF-attn12-signals.html (Б, amber edge).
 - Inside Terminal HCA follows the current portable runtime; outside, channel
   `layout-fix` selects the build where `wt` was used last and `lf-menu3` without
   a record (owner request 2026-12-22). A new build needs no routing edit.

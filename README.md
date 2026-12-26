@@ -59,8 +59,13 @@ the tab to clear it. A question or approval retains priority over completion.
 rounded white outline and a dark inner edge.
 [lf-attn11](docs/attn-active-20261226.md) also pulses the selected header
 while a pane waits for input or reports an error, even in scrollback.
+[lf-attn12](docs/attn-edge-20261226.md) keeps the project color and places
+an amber **?** or a red **!** at the left edge. The edge pulses in sync
+across a window. It stays lit while you read a single prompt at the bottom.
+Ctrl+Shift+J scrolls to the bottom even if only the current pane is waiting.
 For independent left and right taskbar buttons, see the
-[two-monitor setup](docs/attn-active-20261226.md#two-monitors).
+[two-monitor setup](docs/attn-edge-20261226.md#two-monitors).
+Ctrl+Alt+J can only reach windows of the process that registered the shortcut.
 These local builds await owner acceptance.
 
 **Heard a question but saw no blink?** Check the EXE of the window that
@@ -73,6 +78,9 @@ window. See the [signal checks](docs/attn-active-20261226.md#diagnosis).
 and open it locally in a browser. The four rows share one selection. Try the
 arrow keys, narrow tabs, similar colors and blinking alerts. The chosen design
 is **Б** (double outline). The demo runs offline and leaves Terminal unchanged.
+The [signal comparison](docs/Terminal-LF-attn12-signals.html) shows the
+second choice **Б** (amber edge) and other design experiments. The wait
+counter and oldest-first navigation are prototype options only.
 
 **Owner-tested clipboard candidate:** `paste1` adds quoted screenshot paths,
 per-pane broadcast paste boundaries and the original-tab binding across async
@@ -443,7 +451,7 @@ Patch order depends on the base:
      In the separate `paste3` candidate.
 
 For the current `v1.25.3551.0` source use the separate [numbered patches](patches/v1.25.3551.0)
-01–25 and the square icon. The exact pins and source hashes are in
+01–27 and the square icon. The exact pins and source hashes are in
 [build/Build-StableCandidate-20261026.ps1](build/Build-StableCandidate-20261026.ps1)
 and [UPDATING.md](UPDATING.md). Do not apply the later patches to the published
 1.25.1912.0 archive without an explicit port and a new build.
@@ -593,7 +601,7 @@ Save work and finish agents first. Panes/output restore; live programs do not.
 - Published `layout-fix.2` base: [v1.25.1912.0](https://github.com/microsoft/terminal/tree/v1.25.1912.0),
   `1cea42d433253d95c4487a3037db48197b5e72f4`.
 - Published `layout-fix.3` base: `v1.25.2733.0`, `dc8ae365847d41f62d1ebca93815bb00959bc12f`.
-- Current `lf-attn11` recipe uses `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
+- Current `lf-attn12` recipe uses `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
 - Original local patch commit: `a34eea7b524f7516c68014a14bb94e215520e0fc`.
 - [Full patch](patches/layout-fix.patch) changes three files: `TerminalPage.cpp`,
   `TerminalPage.h`, `TermControl.cpp`.
@@ -617,7 +625,7 @@ For the original paste builds take patches 9 and 10 from `aac43eb`. The two
 files now in the tree gained named Explorer targets on November 6.
 For attention builds use the newer base and numbered patches up to 19
 for `lf-attn5`, 20 for `lf-attn6`, 22 for `lf-attn8`, 23 for `lf-attn9`,
-24 for `lf-attn10` and 25 for `lf-attn11`.
+24 for `lf-attn10`, 25 for `lf-attn11` and 27 for `lf-attn12`.
 Include the reviewed square icon for branded
 builds. See [UPDATING.md](UPDATING.md) for the exact order and checks.
 

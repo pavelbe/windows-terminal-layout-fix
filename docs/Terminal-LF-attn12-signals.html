@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>Сигналы вкладок · Terminal LF Attn12 · Макет</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--line:#34383d;--sub:#b1bac1;--mint:#78e1ca;font:15px/1.45 "Segoe UI",Arial,sans-serif;background:#141618;color:#f2f4f6}
+body{margin:0 auto;width:min(100% - clamp(24px,4vw,100px),2480px);padding:20px 0 32px}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+h1{font-size:28px;line-height:1.2;font-weight:600;letter-spacing:-.02em;margin:0 0 4px}
+h2{font-size:16px;font-weight:600;margin:0}
+p{margin:0;color:var(--sub)}
+.controls{display:grid;gap:12px;margin:16px 0 12px;padding:14px 0;border-block:1px solid var(--line);font-size:14px}
+.line{display:flex;flex-wrap:wrap;align-items:center;gap:10px 26px}
+.field{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.field>span{color:var(--sub)}
+.group{display:flex;flex-wrap:wrap;background:#24272b;border:1px solid #393e43;border-radius:8px;padding:3px;gap:2px}
+.group button{min-height:29px;padding:3px 11px;border-radius:5px;font-weight:500}
+.group button:hover{background:#353a40}
+.group button[aria-pressed=true]{background:#c9f8ed;color:#0c312b}
+label{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:29px}
+input{margin:0;width:17px;height:17px;accent-color:var(--mint)}
+.act{min-height:35px;padding:4px 14px;border-radius:8px;background:#2d3237;border:1px solid #474d53;font-weight:500}
+.act:hover{background:#3a4046}
+.act.main{background:#c9f8ed;border-color:#c9f8ed;color:#0c312b}
+kbd{font:12px "Cascadia Code",Consolas,monospace;opacity:.75;margin-left:6px}
+.swatches{display:flex;gap:9px}
+.swatches button{width:24px;height:24px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px #ffffff42;position:relative}
+.swatches button[aria-pressed=true]::after{content:"";position:absolute;inset:-4px;border:2px solid #fff;border-radius:50%}
+#why{color:#e6ebef;min-height:22px}
+#rows{display:grid;gap:18px;margin-top:14px}
+.head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin-bottom:7px}
+.idx{color:var(--mint);font-weight:650}
+#now .idx{color:var(--sub)}
+.head p{font-size:13px}
+.rec{font-size:12px;font-weight:600;padding:1px 8px;border-radius:9px;background:#c9f8ed;color:#0c312b;align-self:center}
+.strip{display:flex;align-items:flex-end;gap:8px;background:#2e2e2e;border-radius:9px 9px 0 0;padding:9px 7px 0;overflow:hidden}
+.tabs{flex:1;min-width:0;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:2px}
+.tab{position:relative;isolation:isolate;overflow:hidden;height:32px;min-width:0;display:flex;align-items:center;gap:7px;padding:0 9px;border-radius:8px 8px 0 0;background:var(--bg);color:var(--ink);font-size:12px;line-height:16px;text-align:left;white-space:nowrap}
+.tab .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tab svg{width:16px;height:16px;flex-shrink:0}
+.tab .x{width:11px;height:11px}
+.tab .min{font-size:11px;font-variant-numeric:tabular-nums;opacity:.9}
+.wash,.bar{position:absolute;z-index:-1;pointer-events:none}
+.edge{position:absolute;z-index:-1;inset:0 auto 0 0;width:32px;background:#101010;border-right:1px solid #101010;pointer-events:none}
+.wash{inset:0;background:var(--sig)}
+.bar{inset:auto 0 0;height:5px;background:var(--sig);border-top:1px solid #101010}
+.tab[aria-pressed=true]::before,.tab[aria-pressed=true]::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:8px 8px 0 0;border:solid #0b0d12;border-width:3px 3px 0}
+.tab[aria-pressed=true]::after{border:solid #fff;border-width:2px 2px 0}
+.tab:focus-visible{outline:1px dashed currentColor;outline-offset:-6px}
+.spin{animation:spin 1.1s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+body.paused .spin{animation-play-state:paused}
+body[data-w=s] .tab{gap:5px;padding:0 7px}
+body[data-w=s] .x{display:none}
+body[data-w=xs] .tab{gap:4px;padding:0 5px}
+body[data-w=xs] :is(.x,.min){display:none}
+.edge~.name{margin-left:5px}
+body[data-w=s] .edge{width:28px}
+body[data-w=xs] .edge{width:24px}
+body[data-w=xs] .edge~.name{margin-left:2px}
+.count{height:26px;margin-bottom:3px;padding:0 10px;border-radius:13px;font-size:12px;font-weight:600;white-space:nowrap;background:#ffb300;color:#101010}
+.panes{display:flex;gap:2px;height:74px;background:#3a3a3a;border-radius:0 0 7px 7px;overflow:hidden}
+.pane{flex:1;min-width:0;position:relative;background:#0c0c0c;padding:7px 12px;font:12px/19px "Cascadia Code",Consolas,monospace;color:#b9bdc0;white-space:nowrap;overflow:hidden}
+.pane b{color:#ffcf5c;font-weight:600}
+.pane.ask{box-shadow:inset 0 0 0 3px var(--sig)}
+.cur{display:inline-block;width:8px;height:14px;vertical-align:-2px;background:#eee}
+.blur .cur{background:none;box-shadow:inset 0 0 0 1px #aaa}
+.pane i{position:absolute;right:3px;width:5px;height:24px;border-radius:3px;background:#777;bottom:4px}
+.pane.up i{bottom:40px}
+.blur .strip{background:#242424}
+#tip{position:fixed;z-index:9;max-width:300px;padding:7px 11px;border-radius:6px;background:#2b2f33;border:1px solid #50565c;box-shadow:0 6px 18px #0008;font-size:13px;text-align:center;pointer-events:none}
+#tip b{display:block;font-weight:600;color:#ffcf5c}
+footer{margin-top:20px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--sub)}
+@media(max-width:700px){.head p{flex-basis:100%}.panes{height:66px}kbd{display:none}}
+@media(pointer:coarse){.tab{height:44px}.group button,label,.act{min-height:44px}.swatches button{width:34px;height:34px}}
+</style>
+</head>
+<body>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
+<symbol id="idle" viewBox="0 0 16 16"><path fill="#e95420" d="M0 0h16v16H0z"/><circle cx="8" cy="8" r="4.2" fill="none" stroke="#fff" stroke-width="1.6"/><g fill="#fff" stroke="#e95420" stroke-width=".8"><circle cx="2.9" cy="8" r="1.9"/><circle cx="10.6" cy="3.6" r="1.9"/><circle cx="10.6" cy="12.4" r="1.9"/></g></symbol>
+<symbol id="work" viewBox="0 0 16 16"><g stroke="currentColor" fill="none" stroke-width="2.2"><circle cx="8" cy="8" r="6.3" opacity=".25"/><circle cx="8" cy="8" r="6.3" stroke-dasharray="13 27" stroke-linecap="round"/></g></symbol>
+<symbol id="quarter" viewBox="0 0 16 16"><g stroke="currentColor" fill="none" stroke-width="2.2"><circle cx="8" cy="8" r="6.3" opacity=".25"/><circle cx="8" cy="8" r="6.3" stroke-dasharray="27 14" transform="rotate(-90 8 8)"/></g></symbol>
+<symbol id="ask" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.3" fill="#ffb300" stroke="#101010" stroke-width="1.3"/><path d="M5.8 6.2a2.25 2.25 0 1 1 3.4 1.9c-.8.5-1.2.8-1.2 1.6" fill="none" stroke="#101010" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="12" r="1.05" fill="#101010"/></symbol>
+<symbol id="fail" viewBox="0 0 16 16"><rect x=".8" y=".8" width="14.4" height="14.4" rx="3.6" fill="#d4261b" stroke="#fff" stroke-width="1.3"/><path d="M8 3.9v4.9" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="8" cy="11.9" r="1.2" fill="#fff"/></symbol>
+<symbol id="done" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.3" stroke="#fff" fill="#107c41"/><path d="m4.4 8.2 2.6 2.6 4.6-5" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+<symbol id="x" viewBox="0 0 12 12"><path d="M2 2l8 8m0-8-8 8" stroke="currentColor" stroke-width="1.1"/></symbol>
+</defs></svg>
+<h1>Когда Клод или Кодекс задаёт вопрос</h1>
+<p>Сверху Attn11, ниже три варианта для Attn12. Нажимайте вкладки: выбор меняется во всех рядах сразу.</p>
+<section class="controls" aria-label="Управление макетом">
+<div class="line">
+<div class="field"><span>Выбранная вкладка</span><div class="group" id="state"></div></div>
+<div class="field"><span>Ширина</span><div class="group" id="width"></div></div>
+<div class="field"><span>Ритм</span><div class="group" id="speed"></div></div>
+<div class="field"><span>Цвет</span><div class="swatches" id="colors"></div></div>
+</div>
+<div class="line">
+<label><input type="checkbox" id="up">История прокручена вверх</label>
+<label><input type="checkbox" id="blur">Работаю в другом окне</label>
+<label><input type="checkbox" id="split">Вопрос в соседней панели</label>
+<label><input type="checkbox" id="away">Две минуты нет ввода</label>
+</div>
+<div class="line">
+<label><input type="checkbox" id="mins">Минуты ожидания на вкладке</label>
+<label><input type="checkbox" id="count">Счётчик ожидающих</label>
+<button class="act main" id="jump">Перейти к вопросу<kbd>Ctrl+Shift+J</kbd></button>
+<button class="act" id="pause"></button>
+<button class="act" id="reset">Сбросить</button>
+</div>
+</section>
+<p id="why" aria-live="polite"></p>
+<main id="rows"></main>
+<footer>Вкладки и сигналы условные, Terminal не меняется. Наведите курсор на вкладку, чтобы увидеть подсказку.</footer>
+<div id="tip" hidden></div>
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+const AMBER=[255,179,0],RED=[255,59,48],WHITE=[255,255,255],BLACK=[0,0,0],ROW=[46,46,46];
+const rows=[
+ ['now','·','Сейчас, Attn11','Цвет переключается скачком, у каждой вкладки свой такт. Вопрос и работа показаны кольцом.'],
+ ['fill','А','Плавная заливка','Вкладка целиком становится янтарной. Самый заметный вариант, но цвет проекта на пике пропадает.'],
+ ['tint','Б','Янтарный край','Пульсирует только левый край со значком. Название не меняется, цвет проекта виден всегда.'],
+ ['line','В','Нижняя линия','Меняется только линия под вкладкой. Самый спокойный вариант, краем глаза заметен хуже.']];
+const palette=[['Синий','#31476a'],['Оранжевый','#ff9f1a'],['Жёлтый','#ffca45'],['Красный','#c8372d'],['Очень светлый','#e8f1fb'],['Бирюзовый','#078177'],['Графит','#25262a']];
+const names=['Проверь сборку','API · авторизация','Проведи аудит','Настройка WSL','Исправь поиск','Каталог услуг','Документация','Тесты корзины','Новый дизайн','Проверь отчёт','Мониторинг','Миграции','База данных','Проверка почты','Обнови меню','Мобильная версия','Релиз','Логи','Очередь','Аналитика','Права доступа','История заказов','Форма оплаты','Фильтры','Локальный запуск','Сеть'];
+const colors=['#ffca45','#31476a','#078177','#ff9f1a','#7847be','#486648','#c8372d','#e8f1fb','#337aac','#25262a','#834064','#657634'];
+const seed=['ask','work','ask','ask','done','idle','ask','ask','fail','idle','work','idle'];
+const waits=[720,0,250,75,0,0,1500,30,190,0,0,0];
+const words={idle:'Тихо',work:'Работает',ask:'Вопрос',fail:'Ошибка',done:'Готово'};
+let tabs,sel,size,period,tone,paused,start;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const css=c=>'rgb('+c.map(Math.round).join(',')+')';
+const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+const lum=c=>{const v=c.map(k=>k/255).map(t=>t<=.04045?t/12.92:((t+.055)/1.055)**2.4);return .2126*v[0]+.7152*v[1]+.0722*v[2]};
+const contrast=(a,b)=>{const x=lum(a),y=lum(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+const best=c=>contrast(c,BLACK)>=contrast(c,WHITE)?BLACK:WHITE;
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
+function icon(id,c){const n='http://www.w3.org/2000/svg',s=document.createElementNS(n,'svg'),u=document.createElementNS(n,'use');if(c)s.setAttribute('class',c);s.setAttribute('aria-hidden','true');u.setAttribute('href','#'+id);s.append(u);return s}
+const on=id=>$('#'+id).checked;
+const waiting=t=>t.state==='ask'||t.state==='fail';
+/* The rule proposed for Attn12. Attn11 always pulses a selected waiting tab. */
+function pulses(i,old){
+ const t=tabs[i];
+ if(!waiting(t))return false;
+ if(i!==sel)return !t.seen||on('away');
+ return old||on('up')||on('blur')||on('split')||on('away');
+}
+function reason(){
+ const t=tabs[sel];
+ if(!waiting(t))return 'Выбранная вкладка: '+words[t.state].toLowerCase()+'. Нажмите «Вопрос», чтобы сравнить сигналы.';
+ const why=on('up')?'история прокручена вверх':on('blur')?'вы в другом окне':on('split')?'вопрос в соседней панели':on('away')?'две минуты не было ввода':'';
+ return why?'Выбранная вкладка пульсирует: '+why+'.':'В вариантах А, Б и В выбранная вкладка горит ровно: конец истории перед вами. В Attn11 она мигает до ответа.';
+}
+const age=t=>{const m=Math.floor((t.wait+(performance.now()-start)/1000)/60);return m<1?'меньше минуты':m+' мин'};
+/* All new variants share one clock: startTime is a multiple of the period. */
+function run(node,frames,shift){const a=node.animate(frames,{duration:period,iterations:Infinity});a.startTime=shift||0;if(paused){a.pause();a.currentTime=period/2}}
+function drawTab(kind,i){
+ const t=tabs[i],active=i===sel,old=kind==='now',b=el('button','tab'),wait=waiting(t);
+ const full=hex(active&&tone>=0?palette[tone][1]:t.color),base=active?full:mix(ROW,full,.3),sig=t.state==='fail'?RED:AMBER,live=pulses(i,old);
+ let bg=base,ink=best(base);
+ b.style.setProperty('--sig',css(sig));
+ b.setAttribute('aria-pressed',active);b.tabIndex=active?0:-1;
+ b.setAttribute('aria-label',t.name+', '+words[t.state].toLowerCase());
+ if(wait&&(old||kind==='fill')){
+  if(live){
+   const off=old&&active?mix(BLACK,full,1/3):base,frames=[];
+   if(old){const lit={background:css(sig),color:css(best(sig))},dim={background:css(off),color:css(best(off))};frames.push({...lit,offset:0},{...lit,offset:.5},{...dim,offset:.5},{...dim,offset:1})}
+   else for(let k=0;k<=40;k++){const c=mix(off,sig,(1-Math.cos(k/20*Math.PI))/2);const now=css(best(c)),last=frames.length&&frames[frames.length-1].color;if(last&&last!==now)frames.push({background:css(c),color:last,offset:k/40});frames.push({background:css(c),color:now,offset:k/40})}
+   run(b,frames,old?-(i*377%1200):0);
+  }else{bg=sig;ink=best(sig)}
+ }
+ if(wait&&kind==='tint'){
+  const e=el('span','edge'),w=el('span','wash');e.append(w);b.append(e);
+  if(live)run(w,[{opacity:.12,easing:'ease-in-out'},{opacity:1,easing:'ease-in-out'},{opacity:.12}]);
+ }
+ if(wait&&kind==='line'){const l=el('span','bar');b.append(l);if(live)run(l,[{opacity:.2,easing:'ease-in-out'},{opacity:1,easing:'ease-in-out'},{opacity:.2}])}
+ b.style.setProperty('--bg',css(bg));b.style.setProperty('--ink',css(ink));
+ const glyph=t.state==='work'?'work':wait?(old?'quarter':t.state):t.state;
+ b.append(icon(glyph,glyph==='work'?'spin':''),el('span','name',t.name));
+ if(wait&&!old&&on('mins'))b.append(el('span','min',age(t).replace('меньше минуты','<1 мин')));
+ b.append(icon('x','x'));
+ b.onclick=()=>select(i);
+ b.onmouseenter=b.onfocus=()=>tip(b,t,old);b.onmouseleave=b.onblur=()=>{$('#tip').hidden=true};
+ return b;
+}
+function tip(b,t,old){
+ const p=$('#tip'),r=b.getBoundingClientRect();p.replaceChildren('Ubuntu: '+t.name);
+ if(!old&&waiting(t))p.append(el('b','',(t.state==='ask'?'Ждёт ответа: ':'Ошибка: ')+age(t)));
+ p.hidden=false;p.style.top=r.bottom+6+'px';p.style.left=Math.max(6,Math.min(innerWidth-p.offsetWidth-6,r.left))+'px';
+}
+function pane(ask,cursor){
+ const t=tabs[sel],p=el('div','pane'+(on('up')&&cursor?' up':''));
+ if(on('up')&&cursor)p.append('src/tabs.cpp   | 42 ++++++',el('br'),'src/tabs.h     |  6 +',el('br'),'Старый вывод, вопрос ниже');
+ else if(ask){p.append(t.state==='fail'?'Сборка остановлена':'Можно продолжать?',el('br'),el('b','',t.state==='fail'?'Ошибка в tabs.cpp':'1. Да   2. Нет, сначала покажи'),el('br'),'> ');if(cursor)p.append(el('span','cur'))}
+ else{p.append(t.state==='work'?'Проверяю файлы...':t.state==='done'?'Готово, все проверки прошли.':'~/project',el('br'),'$ ');if(cursor)p.append(el('span','cur'))}
+ p.append(el('i'));return p;
+}
+function panes(kind){
+ const box=el('div','panes'),wait=waiting(tabs[sel]);
+ if(on('split')){
+  const own=el('div','pane'),q=pane(wait,false);own.append('$ git status',el('br'),'Рабочее дерево чистое',el('br'),'$ ',el('span','cur'),el('i'));
+  if(wait){q.classList.add('ask');q.style.setProperty('--sig',tabs[sel].state==='fail'?css(RED):css(AMBER))}
+  box.append(own,q);
+ }else box.append(pane(wait,true));
+ return box;
+}
+function paint(){
+ $('#tip').hidden=true;
+ const held=document.activeElement.closest&&document.activeElement.closest('.row'),keep=held&&document.activeElement.classList.contains('tab')&&held.id;
+ document.body.classList.toggle('blur',on('blur'));document.body.classList.toggle('paused',paused);document.body.dataset.w=size;
+ $('#rows').style.setProperty('--n',tabs.length);
+ for(const [k] of rows){
+  const row=$('#'+k),strip=el('div','strip'),box=el('div','tabs');box.setAttribute('role','group');box.setAttribute('aria-label','Вкладки');
+  tabs.forEach((_,i)=>box.append(drawTab(k,i)));strip.append(box);
+  const n=tabs.filter(waiting).length;
+  if(k!=='now'&&on('count')&&n){const c=el('button','count','Ждут: '+n);c.onclick=jump;strip.append(c)}
+  row.replaceChildren(row.firstChild,strip,panes(k));
+ }
+ for(const b of document.querySelectorAll('[data-v]')){const v=b.dataset.v,g=b.parentNode.id;b.setAttribute('aria-pressed',v===String(g==='state'?tabs[sel].state:g==='width'?size:g==='speed'?period:tone))}
+ $('#pause').textContent=paused?'Включить анимацию':'Остановить анимацию';
+ $('#why').textContent=reason();
+ if(keep)$('#'+keep+' .tab[aria-pressed=true]').focus({preventScroll:true});
+}
+function select(i){sel=(i+tabs.length)%tabs.length;tabs[sel].seen=true;paint()}
+/* Longest wait first; the current tab counts too when its question is out of view. */
+function jump(){
+ const hidden=on('up')||on('split');$('#up').checked=$('#split').checked=$('#blur').checked=$('#away').checked=false;
+ const list=tabs.map((t,i)=>i).filter(i=>waiting(tabs[i])).sort((a,b)=>tabs[b].wait-tabs[a].wait);
+ if(!list.length||hidden&&waiting(tabs[sel]))return paint();
+ select(list[(list.indexOf(sel)+1)%list.length]);
+}
+function build(first){
+ const w=$('#rows').clientWidth-14,want={m:150,s:98,xs:50}[size],n=Math.max(4,Math.min(50,Math.floor(w/(want+2))));
+ if(!first&&n===tabs.length)return paint();
+ const old=tabs||[];
+ tabs=Array.from({length:n},(_,i)=>!first&&old[i]||{name:names[i%names.length],color:colors[i%colors.length],state:seed[i%12],wait:waits[i%12]+Math.floor(i/12)*60,seen:i%12===6});
+ sel=first?Math.min(2,n-1):Math.min(sel,n-1);tabs[sel].seen=true;paint();
+}
+function choice(id,list,fn){for(const [v,t] of list){const b=el('button','',t);b.dataset.v=v;b.onclick=()=>fn(v);$('#'+id).append(b)}}
+choice('state',Object.entries(words),v=>{tabs[sel].state=v;if(!tabs[sel].wait)tabs[sel].wait=5;paint()});
+choice('width',[['m','Обычные'],['s','Узкие'],['xs','Очень узкие']],v=>{size=v;build()});
+choice('speed',[[2400,'Спокойный'],[1800,'Средний'],[1200,'Быстрый']],v=>{period=v;paint()});
+[['Цвет проекта','conic-gradient(#31476a,#078177,#ffca45,#c8372d,#31476a)'],...palette].forEach(([t,c],i)=>{const b=el('button');b.style.setProperty('--c',c);b.title=t;b.setAttribute('aria-label',t);b.dataset.v=i-1;b.onclick=()=>{tone=i-1;paint()};$('#colors').append(b)});
+for(const [id,n,h,d] of rows){const r=el('section','row'),o=el('div','head');r.id=id;o.append(el('span','idx',n),el('h2','',h));if(id==='tint')o.append(el('span','rec','Советую'));o.append(el('p','',d));r.append(o);$('#rows').append(r)}
+function reset(){document.querySelectorAll('input').forEach(i=>i.checked=false);size='m';period=1800;tone=-1;paused=reduce;start=performance.now();build(true)}
+document.querySelectorAll('input').forEach(i=>i.onchange=paint);
+$('#jump').onclick=jump;$('#pause').onclick=()=>{paused=!paused;paint()};$('#reset').onclick=reset;
+document.addEventListener('keydown',e=>{
+ if(!e.target.classList||!e.target.classList.contains('tab')||e.altKey||e.ctrlKey||e.metaKey)return;
+ const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(d){e.preventDefault();select(sel+d)}
+});
+addEventListener('resize',()=>build());
+reset();
+</script>
+</body>
+</html>
