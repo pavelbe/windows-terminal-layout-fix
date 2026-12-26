@@ -48,6 +48,7 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class TabProbe {
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int x, y, right, bottom; }
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr wnd, IntPtr dc, int flags);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
@@ -406,7 +407,8 @@ for ($i = 0; $i -le 40; $i++) {
         }
         '{0} --title LF-{1} --suppressApplicationTitle "{2}\pwsh.exe" -NoLogo -NoProfile -NonInteractive -File "{3}\send.ps1" {1}' -f $verb, $role, $PSHOME, $root
     }
-    $arguments = '-w new --size 110,12 ' + ($commands -join ' ; ')
+    $target = if ($Completion) { 'LF-Completion' } else { 'new' }
+    $arguments = "-w $target --size 110,12 " + ($commands -join ' ; ')
     $child = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList $arguments -PassThru
     $limit = [datetime]::UtcNow.AddSeconds(20)
     do {
@@ -459,12 +461,20 @@ for ($i = 0; $i -le 40; $i++) {
             $null = [TabProbe]::Bounds($handle, $child.Id)
             $verifyIndex = @(0, 1, 3)[$phase]
             $selection = $tabs[$verifyIndex].GetCurrentPattern($pattern)
-            $selection.Select()
+            if ($Completion) {
+                # UIA selection alone can leave a background pane unfocused.
+                # Visit the fixture through its own named window instead.
+                $visit = Start-Process -FilePath $exe -WorkingDirectory $root -PassThru `
+                    -ArgumentList "-w $target focus-tab -t $verifyIndex"
+                if (!$visit.WaitForExit(6000) -or $visit.ExitCode -ne 0) { throw 'Fixture visit failed.' }
+            } else {
+                $selection.Select()
+            }
             Start-Sleep -Milliseconds 85
             if (!$selection.Current.IsSelected) { throw 'Tab selection failed.' }
             $phase++
         }
-        [pscustomobject]@{ ms = $ms; strip = @(Read-TabStrip $verifyIndex) }
+        [pscustomobject]@{ ms = $ms; foreground = ([TabProbe]::GetForegroundWindow() -eq $handle); strip = @(Read-TabStrip $verifyIndex) }
         Start-Sleep -Milliseconds 115
     }
     if ($Outline) {
@@ -500,6 +510,12 @@ for ($i = 0; $i -le 40; $i++) {
         return
     }
     if ($Completion) {
+        $delivery = @($rows | Where-Object { $_.ms -ge 6700 -and $_.ms -le 10400 })
+        $inFront = @($delivery | Where-Object foreground).Count
+        Write-Output "Completion in foreground $inFront/$($delivery.Count)"
+        if ($delivery.Count -lt 3 -or $inFront -ne $delivery.Count) {
+            throw 'Test window lost foreground during completion. Expiry requires a focused pane.'
+        }
         Assert-Badge 0 100 1100 $false baseline
         Assert-Badge 0 1700 5900 $true background
         Assert-TabPhase 0 1700 5900 pinned-color clear
