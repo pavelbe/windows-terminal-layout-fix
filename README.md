@@ -55,8 +55,9 @@ blinking when a visited dialog calls for attention again, including on
 tabs launched with `--tabColor`. [lf-attn9](docs/attn-completion-20261226.md)
 shows a green check on tabs where Codex or Claude finished a reply. Visit
 the tab to clear it. A question or approval retains priority over completion.
-For independent left and right taskbar buttons, see the
-[two-monitor setup](docs/attn-completion-20261226.md#two-monitors).
+[lf-attn10](docs/attn-outline-20261226.md) marks the selected tab with a
+rounded white outline and a dark inner edge. For independent left and right
+taskbar buttons, see the [two-monitor setup](docs/attn-outline-20261226.md#two-monitors).
 These local builds await owner acceptance.
 
 **Active tab comparison.** Save [Terminal-LF-active-tab.html](docs/Terminal-LF-active-tab.html)
@@ -433,7 +434,7 @@ Patch order depends on the base:
      In the separate `paste3` candidate.
 
 For the current `v1.25.3551.0` source use the separate [numbered patches](patches/v1.25.3551.0)
-01–23 and the square icon. The exact pins and source hashes are in
+01–24 and the square icon. The exact pins and source hashes are in
 [build/Build-StableCandidate-20261026.ps1](build/Build-StableCandidate-20261026.ps1)
 and [UPDATING.md](UPDATING.md). Do not apply the later patches to the published
 1.25.1912.0 archive without an explicit port and a new build.
@@ -583,7 +584,7 @@ Save work and finish agents first. Panes/output restore; live programs do not.
 - Published `layout-fix.2` base: [v1.25.1912.0](https://github.com/microsoft/terminal/tree/v1.25.1912.0),
   `1cea42d433253d95c4487a3037db48197b5e72f4`.
 - Published `layout-fix.3` base: `v1.25.2733.0`, `dc8ae365847d41f62d1ebca93815bb00959bc12f`.
-- Current `lf-attn9` recipe uses `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
+- Current `lf-attn10` recipe uses `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
 - Original local patch commit: `a34eea7b524f7516c68014a14bb94e215520e0fc`.
 - [Full patch](patches/layout-fix.patch) changes three files: `TerminalPage.cpp`,
   `TerminalPage.h`, `TermControl.cpp`.
@@ -606,7 +607,8 @@ For `layout-fix.3` use the first seven on its own base. On that same base,
 For the original paste builds take patches 9 and 10 from `aac43eb`. The two
 files now in the tree gained named Explorer targets on November 6.
 For attention builds use the newer base and numbered patches up to 19
-for `lf-attn5`, 20 for `lf-attn6`, 22 for `lf-attn8` and 23 for `lf-attn9`.
+for `lf-attn5`, 20 for `lf-attn6`, 22 for `lf-attn8`, 23 for `lf-attn9`
+and 24 for `lf-attn10`.
 Include the reviewed square icon for branded
 builds. See [UPDATING.md](UPDATING.md) for the exact order and checks.
 
@@ -633,7 +635,7 @@ From this repository in WSL, inspect the HCA selection without recording a
 new launch. The default compares the selected JSON byte for byte with the
 working snapshot and reports drift even for an intentional version difference.
 The second command checks the older menu configuration explicitly.
-For a [monitor pair](docs/attn-completion-20261226.md#two-monitors), use
+For a [monitor pair](docs/attn-outline-20261226.md#two-monitors), use
 `--initial-position X,Y` with the expected coordinates for the selected side.
 
 ```bash
