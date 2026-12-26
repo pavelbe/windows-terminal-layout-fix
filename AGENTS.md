@@ -9,6 +9,11 @@ HCA owns `wt` and AI commands; read the
 [workspace ownership routes](README.md#maintainer-workspace-ownership).
 
 - Repository is public by owner decision. Do not change visibility or enable Actions.
+- Standing owner decision (2026-12-26) for this project only. Run its checks
+  and builds without waiting for CPU load to drop or asking again. Keep memory
+  and kernel pressure checks and run one job at a time in this checkout. For
+  heavy work use `CAPACITY_LOAD_X10=999 CAPACITY_BUSY_PCT=100 ~/.claude/bin/capacity-ok.sh --wait 600`
+  and record the measurement. This does not apply to other projects.
 - Keep executable archives in reviewed GitHub Releases, not Git history;
   creating/replacing release assets still requires explicit owner authorization.
 - Published `layout-fix.3` uses Stable `v1.25.2733.0` (the `rmb3` build); the
