@@ -15,12 +15,13 @@ HCA owns `wt` and AI commands; read the
   daily candidate is `lf-menu3` with the three menu patches. Read README.md for
   the runtime and patch order. Source identity and original hashes in
   build/original-build-receipt.json are historical; do not overwrite them.
-- The build recipe pins `lf-attn8` on `v1.25.3551.0` with numbered patches
-  01–22 and the square icon. Read docs/attn-reminders-20261226.md for evidence
+- The build recipe pins `lf-attn9` on `v1.25.3551.0` with numbered patches
+  01–23 and the square icon. Read docs/attn-completion-20261226.md for evidence
   and pending manual acceptance. Keep earlier candidate records historical.
   Run build/Test-PatchChain.py against the pinned tag before rebuilding.
   For attention changes check both ordinary and `--tabColor` tabs, including
-  a repeat reminder after a visit. See build/Test-TabBlink.ps1.
+  a repeat reminder after a visit. Run build/Test-TabBlink.ps1 with -Run
+  and again with -Run -Completion to check priority across split panes.
 - Inside Terminal HCA follows the current portable runtime; outside, channel
   `layout-fix` selects the build where `wt` was used last and `lf-menu3` without
   a record (owner request 2026-12-22). A new build needs no routing edit.
