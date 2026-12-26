@@ -1,8 +1,9 @@
 # Updating Windows Terminal and porting our patches
 
-**2026-12-26.** The current recipe targets [lf-attn10](docs/attn-outline-20261226.md)
+**2026-12-26.** The current recipe targets [lf-attn11](docs/attn-active-20261226.md)
 on `v1.25.3551.0`. Use the numbered patches in `patches/v1.25.3551.0`
 in order, followed by the square icon. Earlier results for
+[lf-attn10](docs/attn-outline-20261226.md),
 [lf-attn9](docs/attn-completion-20261226.md),
 [lf-attn8](docs/attn-reminders-20261226.md),
 [lf-attn6](docs/attn-candidate-20261226.md),
@@ -87,8 +88,9 @@ Published `layout-fix.3` base: Stable `v1.25.2733.0`, commit
 It is a C++ source diff; **it cannot be applied to an EXE or MSIX**. Port and
 re-check it against the selected tag; a clean apply does not prove semantics.
 
-The current `lf-attn10` base is `v1.25.3551.0`, commit
-`b0ed9a1e1dbf715edf6f9188882cea3901037a51`. Use patches 01–24 on this tag.
+The current `lf-attn11` base is `v1.25.3551.0`, commit
+`b0ed9a1e1dbf715edf6f9188882cea3901037a51`. Use patches 01–25 on this tag.
+For `lf-attn10` stop at 24 and use the build recipe at `4be775f`.
 For `lf-attn9` stop at 23 and use the build recipe at `cecc860`.
 For `lf-attn8` stop at 22 and use the build recipe at `e82b65f`.
 For `lf-attn5` stop at 19. For `lf-attn6` stop at 20 and use the build
@@ -278,6 +280,10 @@ Patch 24 draws the selection outline over the middle column of the WinUI
 tab template. When porting, check the template root, column order and
 selection states against the new WinUI version. Compare the result with
 row Б of the [offline demo](docs/Terminal-LF-active-tab.html).
+Patch 25 keeps the pulse visible on selected tabs. Check a steady legacy
+marker on a pinned orange project and a single error frame. Clearing either
+phase must restore the project color. Keep the existing reminder and
+completion checks for background tabs and split panes.
 
 ### Earlier candidates on 1.25.2733.0
 
@@ -320,7 +326,7 @@ The earlier diag2 run is the pre-right-button fallback.
 ### Current recipe and output
 
 `$VersioningLocalProductVersion` identifies the EXE and DLL as
-`1.25.3551.0-local-layoutfix-attn10`. The numeric package version is
+`1.25.3551.0-local-layoutfix-attn11`. The numeric package version is
 `1.25.3551.0`. Use a new destination and keep the existing builds intact.
 
 `-Run` performs the two restores, Release/x64 CascadiaPackage build, Terminal
@@ -328,6 +334,12 @@ Core test-project build and tagged `terminalCore` unit tests, with `/m:2` and
 separate local logs/exit codes. It does not launch, register or install Terminal
 or replace the live runtime. Binlogs stay local because they can contain paths
 and environment parameters. Do not run GitHub Actions.
+
+The `test-terminalcore` process has a 120-second limit. A host can stall
+on shutdown after the last passing test. A timeout ends the launched test
+tree, records `TIMED_OUT` and fails the build. Check the phase logs and
+preserve the failed receipt. Run `pwsh -NoProfile -File build/Test-BuildPhase.ps1`
+to check output, exit codes and a simulated stall without building Terminal.
 
 Put the reviewed script in a local Windows directory and pass its full Windows
 path. RemoteSigned may treat `\\wsl.localhost\Ubuntu\...` as remote and refuse
@@ -354,8 +366,8 @@ earlier `build/Package-Rmb3Candidate-20261101.ps1` is the pre-menu fallback, and
 pre-right-button fallback. Rebind pins from the exact build before packaging a
 different run.
 
-For the [current candidate](docs/attn-outline-20261226.md), use
-[Package-AttnCandidate10-20261226.ps1](build/Package-AttnCandidate10-20261226.ps1). Keep
+For the [current candidate](docs/attn-active-20261226.md), use
+[Package-AttnCandidate11-20261226.ps1](build/Package-AttnCandidate11-20261226.ps1). Keep
 `PackagePreflight.ps1` and `Test-EmbeddedIcon.ps1` beside the pinned package
 script. Supply the reviewed square ICO through `-ExpectedIcon` if the original
 directory structure is unavailable. Select exact MSIX and XAML AppX inputs from the
@@ -364,7 +376,7 @@ reserves a new directory, unpacks the verified MSIX, invokes the pinned
 upstream distribution helper with `-TerminalLayout`, verifies icon group 101
 and records the inventory. Only then add the reviewed settings separately.
 Exercise an isolated copy using [Test-TabBlink.ps1](build/Test-TabBlink.ps1)
-with `-Outline` in both modes as described in the [Windows smoke procedure](docs/attn-outline-20261226.md#windows-smoke).
+with `-Outline` in all three modes as described in the [Windows smoke procedure](docs/attn-active-20261226.md#windows-smoke).
 See [shortcut guidance](assets/README.md).
 
 Every package recipe runs [the shared check](build/PackagePreflight.ps1)
