@@ -20,8 +20,8 @@ HCA owns `wt` and AI commands; read the
   daily candidate is `lf-menu3` with the three menu patches. Read README.md for
   the runtime and patch order. Source identity and original hashes in
   build/original-build-receipt.json are historical; do not overwrite them.
-- The build recipe pins `lf-attn12` on `v1.25.3551.0` with numbered patches
-  01–27 and the square icon. Read docs/attn-edge-20261226.md for evidence
+- The build recipe pins `lf-attn13` on `v1.25.3551.0` with numbered patches
+  01–28 and the square icon. Read docs/attn-group-20261226.md for evidence
   and pending manual acceptance. Keep earlier candidate records historical.
   Run build/Test-PatchChain.py against the pinned tag before rebuilding.
   For attention changes check both ordinary and `--tabColor` tabs, including
@@ -29,7 +29,10 @@ HCA owns `wt` and AI commands; read the
   -Run -Outline -Edge, then add -Active, -Completion and -Jump separately to check
   the selected tab pulse, notification priority and split pane colors.
   Run build/Test-Attention.py and build/Test-WaitingNavigation.py against
-  the prepared native files. Keep the offline signal comparison in
+  the prepared native files. Run build/Test-WaitingGroup.py too, then
+  build/Test-WaitingWindows.ps1 against a pinned disposable trio. Keep
+  production paths and the group marker in sync when porting patch 28.
+  Keep the offline signal comparison in
   docs/Terminal-LF-attn12-signals.html (Б, amber edge).
 - Inside Terminal HCA follows the current portable runtime; outside, channel
   `layout-fix` selects the build where `wt` was used last and `lf-menu3` without

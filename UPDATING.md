@@ -1,8 +1,9 @@
 # Updating Windows Terminal and porting our patches
 
-**2026-12-26.** The current recipe targets [lf-attn12](docs/attn-edge-20261226.md)
+**2026-12-26.** The current recipe targets [lf-attn13](docs/attn-group-20261226.md)
 on `v1.25.3551.0`. Use the numbered patches in `patches/v1.25.3551.0`
 in order, followed by the square icon. Earlier results for
+[lf-attn12](docs/attn-edge-20261226.md),
 [lf-attn11](docs/attn-active-20261226.md),
 [lf-attn10](docs/attn-outline-20261226.md),
 [lf-attn9](docs/attn-completion-20261226.md),
@@ -89,8 +90,9 @@ Published `layout-fix.3` base: Stable `v1.25.2733.0`, commit
 It is a C++ source diff; **it cannot be applied to an EXE or MSIX**. Port and
 re-check it against the selected tag; a clean apply does not prove semantics.
 
-The current `lf-attn12` base is `v1.25.3551.0`, commit
-`b0ed9a1e1dbf715edf6f9188882cea3901037a51`. Use patches 01–27 on this tag.
+The current `lf-attn13` base is `v1.25.3551.0`, commit
+`b0ed9a1e1dbf715edf6f9188882cea3901037a51`. Use patches 01–28 on this tag.
+For `lf-attn12` stop at 27 and use the build recipe at `7236a69`.
 For `lf-attn11` stop at 25 and use the build recipe at `da9038e`.
 For `lf-attn10` stop at 24 and use the build recipe at `4be775f`.
 For `lf-attn9` stop at 23 and use the build recipe at `cecc860`.
@@ -148,7 +150,7 @@ Repeat the check, review and application for each remaining patch in numeric
 order. Copy `assets/terminal-lf-square.ico` to `res/terminal.ico` in the prepared
 checkout. Validate the entire series against a temporary Git index and the
 recipe's source hashes. The first test uses the tagged commit irrespective of
-working files. The next two compile selected logic from the prepared files
+working files. The next three compile selected logic from the prepared files
 with synthetic inputs using a C++20 compiler. The Windows build plan then verifies
 the actual checkout.
 
@@ -156,6 +158,7 @@ the actual checkout.
 python3 -I build/Test-PatchChain.py "$wt_source"
 python3 -I build/Test-Attention.py "$wt_source"
 python3 -I build/Test-WaitingNavigation.py "$wt_source"
+python3 -I build/Test-WaitingGroup.py "$wt_source"
 ```
 
 Do not force incompatibility with `--reject`, whitespace ignoring or automatic
@@ -294,6 +297,10 @@ Patch 27 replaces the header pulse with the [amber edge](docs/attn-edge-20261226
 Check the WinUI template columns, the shared composition animation, the
 foreground window and viewport transitions. Rebuild the app and control
 together for the new ScrollbackChanged event.
+Patch 28 routes the waiting hotkey across the three installed portable paths.
+Keep the versioned directory names, marker and probe fixtures aligned. On a
+port, review the activation and shutdown paths and recheck all three roles,
+including lost replies and a changed binding. Keep IPC limited to navigation.
 
 ### Earlier candidates on 1.25.2733.0
 
@@ -336,7 +343,7 @@ The earlier diag2 run is the pre-right-button fallback.
 ### Current recipe and output
 
 `$VersioningLocalProductVersion` identifies the EXE and DLL as
-`1.25.3551.0-local-layoutfix-attn12`. The numeric package version is
+`1.25.3551.0-local-layoutfix-attn13`. The numeric package version is
 `1.25.3551.0`. Use a new destination and keep the existing builds intact.
 
 `-Run` performs the two restores, Release/x64 CascadiaPackage build, Terminal
@@ -376,8 +383,8 @@ earlier `build/Package-Rmb3Candidate-20261101.ps1` is the pre-menu fallback, and
 pre-right-button fallback. Rebind pins from the exact build before packaging a
 different run.
 
-For the [current candidate](docs/attn-edge-20261226.md), use
-[Package-AttnCandidate12-20261226.ps1](build/Package-AttnCandidate12-20261226.ps1). Keep
+For the [current candidate](docs/attn-group-20261226.md), use
+[Package-AttnCandidate13-20261226.ps1](build/Package-AttnCandidate13-20261226.ps1). Keep
 `PackagePreflight.ps1` and `Test-EmbeddedIcon.ps1` beside the pinned package
 script. Supply the reviewed square ICO through `-ExpectedIcon` if the original
 directory structure is unavailable. Select exact MSIX and XAML AppX inputs from the
@@ -386,7 +393,9 @@ reserves a new directory, unpacks the verified MSIX, invokes the pinned
 upstream distribution helper with `-TerminalLayout`, verifies icon group 101
 and records the inventory. Only then add the reviewed settings separately.
 Exercise an isolated copy using [Test-TabBlink.ps1](build/Test-TabBlink.ps1)
-with `-Outline -Edge` in all four modes as described in the [Windows smoke procedure](docs/attn-edge-20261226.md#windows-smoke).
+with `-Outline -Edge` in all four modes. Follow the [Windows smoke procedure](docs/attn-group-20261226.md#windows-smoke)
+for these and [Test-WaitingWindows.ps1](build/Test-WaitingWindows.ps1).
+Use a new package receipt hash for every candidate.
 See [shortcut guidance](assets/README.md).
 
 Every package recipe runs [the shared check](build/PackagePreflight.ps1)

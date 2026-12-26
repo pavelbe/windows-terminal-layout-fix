@@ -63,9 +63,13 @@ while a pane waits for input or reports an error, even in scrollback.
 an amber **?** or a red **!** at the left edge. The edge pulses in sync
 across a window. It stays lit while you read a single prompt at the bottom.
 Ctrl+Shift+J scrolls to the bottom even if only the current pane is waiting.
-For independent left and right taskbar buttons, see the
-[two-monitor setup](docs/attn-edge-20261226.md#two-monitors).
-Ctrl+Alt+J can only reach windows of the process that registered the shortcut.
+[lf-attn13](docs/attn-group-20261226.md) shares **Ctrl+Alt+J** across the
+main, left and right portable instances. Use the [installed paths and
+shortcuts](docs/attn-group-20261226.md#two-monitors). Elevated windows
+and unrelated copies are excluded. In earlier builds the process that
+registered this shortcut can only navigate its own windows. If it still
+owns the key, use **Ctrl+Shift+J** within an Attn13 window until the old
+holder exits. You can finish existing sessions in their original windows.
 These local builds await owner acceptance.
 
 **Heard a question but saw no blink?** Check the EXE of the window that
@@ -451,7 +455,7 @@ Patch order depends on the base:
      In the separate `paste3` candidate.
 
 For the current `v1.25.3551.0` source use the separate [numbered patches](patches/v1.25.3551.0)
-01–27 and the square icon. The exact pins and source hashes are in
+01–28 and the square icon. The exact pins and source hashes are in
 [build/Build-StableCandidate-20261026.ps1](build/Build-StableCandidate-20261026.ps1)
 and [UPDATING.md](UPDATING.md). Do not apply the later patches to the published
 1.25.1912.0 archive without an explicit port and a new build.
@@ -561,7 +565,7 @@ then selected the older installation at the owner's request. The later
 | `Ctrl+Enter`, `Shift+Enter` | `User.AgentNewline`: send LF (`\n`) to the application |
 | `Alt+G` / `Alt+П` | `User.AgentCompact`: send `ESC+g` in both EN/RU layouts; Claude binds `/compact`, HCA handles it for interactive Codex |
 | `Alt+0` | `User.OpenExplorerHere` selects the Terminal folder profile by GUID. Direct folder opening by GUID needs patch 20. |
-| `Ctrl+Alt+J` | `User.ShowWaitingPane`: from any program, open the pane that waits (`lf-attn5`; the argument `waitingPane` needs patch 18) |
+| `Ctrl+Alt+J` | `User.ShowWaitingPane`: open a waiting pane from another app (patch 18), including the other installed Attn13 instances (patch 28) |
 | `Ctrl+Shift+F`, `Ctrl+Shift+P` | Standard search and command palette |
 
 `alt+g` matches Windows virtual key `G` in both layouts. The `sendInput` action
@@ -601,7 +605,7 @@ Save work and finish agents first. Panes/output restore; live programs do not.
 - Published `layout-fix.2` base: [v1.25.1912.0](https://github.com/microsoft/terminal/tree/v1.25.1912.0),
   `1cea42d433253d95c4487a3037db48197b5e72f4`.
 - Published `layout-fix.3` base: `v1.25.2733.0`, `dc8ae365847d41f62d1ebca93815bb00959bc12f`.
-- Current `lf-attn12` recipe uses `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
+- Current `lf-attn13` recipe uses `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
 - Original local patch commit: `a34eea7b524f7516c68014a14bb94e215520e0fc`.
 - [Full patch](patches/layout-fix.patch) changes three files: `TerminalPage.cpp`,
   `TerminalPage.h`, `TermControl.cpp`.
@@ -625,7 +629,7 @@ For the original paste builds take patches 9 and 10 from `aac43eb`. The two
 files now in the tree gained named Explorer targets on November 6.
 For attention builds use the newer base and numbered patches up to 19
 for `lf-attn5`, 20 for `lf-attn6`, 22 for `lf-attn8`, 23 for `lf-attn9`,
-24 for `lf-attn10`, 25 for `lf-attn11` and 27 for `lf-attn12`.
+24 for `lf-attn10`, 25 for `lf-attn11`, 27 for `lf-attn12` and 28 for `lf-attn13`.
 Include the reviewed square icon for branded
 builds. See [UPDATING.md](UPDATING.md) for the exact order and checks.
 
