@@ -1,0 +1,857 @@
+diff --git a/src/cascadia/WindowsTerminal/AppHost.cpp b/src/cascadia/WindowsTerminal/AppHost.cpp
+--- a/src/cascadia/WindowsTerminal/AppHost.cpp
++++ b/src/cascadia/WindowsTerminal/AppHost.cpp
+@@ -833,6 +833,10 @@
+     if (activated)
+     {
+         QueryPerformanceCounter(&_lastActivatedTime);
++        if (_windowManager)
++        {
++            PostMessageW(_windowManager->GetMainWindow(), WindowEmperor::WM_LF_RETRY, 0, 0);
++        }
+         _virtualDesktopId = {};
+     }
+ }
+diff --git a/src/cascadia/WindowsTerminal/WindowEmperor.cpp b/src/cascadia/WindowsTerminal/WindowEmperor.cpp
+--- a/src/cascadia/WindowsTerminal/WindowEmperor.cpp
++++ b/src/cascadia/WindowsTerminal/WindowEmperor.cpp
+@@ -530,6 +530,7 @@
+         DispatchMessageW(&msg);
+     }
+ 
++    _clearBindings();
+     _finalizeSessionPersistence();
+ 
+     if (_notificationIconShown)
+@@ -964,6 +965,482 @@
+     // TODO:GH#4134: polish this dialog more, to make the text more like msiexec /?
+     MessageBoxW(nullptr, message.c_str(), GetStringResource(messageTitle).c_str(), MB_OK | messageIcon);
+ }
++
++namespace LFWaiting
++{
++    // BEGIN Waiting order
++    static bool validHotkey(long index, size_t count) noexcept
++    {
++        return index >= 0 && static_cast<size_t>(index) < count;
++    }
++
++    // Roles are main, Left, Right. Neither enumeration order nor which instance
++    // registered the hotkey may change this ring. A missing reply has no vote.
++    static std::vector<Step> waitingOrder(const std::array<WaitPeer, 3>& peers)
++    {
++        size_t start = peers.size();
++        for (size_t i = 0; i < peers.size(); ++i)
++        {
++            const auto& peer = peers.at(i);
++            if (peer.ready && (start == peers.size() || peer.stamp > peers.at(start).stamp || (peer.flags & Front)))
++            {
++                start = i;
++                if (peer.flags & Front)
++                {
++                    break;
++                }
++            }
++        }
++
++        std::vector<Step> order;
++        if (start != peers.size())
++        {
++            const auto add = [&](size_t i, Segment part) {
++                if (peers.at(i).ready && (peers.at(i).flags & part))
++                {
++                    order.push_back({ i, part });
++                }
++            };
++            const auto inFront = peers.at(start).flags & Front;
++            if (!inFront)
++            {
++                add(start, Current);
++            }
++            add(start, After);
++            for (size_t i = 1; i < peers.size(); ++i)
++            {
++                add((start + i) % peers.size(), Whole);
++            }
++            add(start, Before);
++            if (inFront)
++            {
++                add(start, Current);
++            }
++        }
++        return order;
++    }
++
++    // With no waits, never hide or cover the Terminal already in front.
++    static bool returnToTerminal(const std::array<WaitPeer, 3>& peers) noexcept
++    {
++        return std::none_of(peers.begin(), peers.end(), [](const auto& peer) {
++            return peer.ready && (peer.flags & Front);
++        });
++    }
++    // END Waiting order
++
++    static constexpr wchar_t marker[] = L"Terminal.LF.Waiting.13";
++    static constexpr UINT_PTR probeTimer = 0x4c46;
++    static constexpr UINT_PTR retryTimer = 0x4c47;
++
++    static bool sameUser(HANDLE process)
++    {
++        wil::unique_handle token;
++        if (!OpenProcessToken(process, TOKEN_QUERY, token.put()))
++        {
++            return false;
++        }
++
++        const auto me = GetCurrentProcessToken();
++        const auto mine = wil::get_token_information<TOKEN_USER>(me);
++        const auto theirs = wil::get_token_information<TOKEN_USER>(token.get());
++        TOKEN_STATISTICS a{}, b{};
++        TOKEN_ELEVATION elevation{};
++        DWORD bytes{};
++        return EqualSid(mine->User.Sid, theirs->User.Sid) &&
++               GetTokenInformation(token.get(), TokenElevation, &elevation, sizeof(elevation), &bytes) && !elevation.TokenIsElevated &&
++               GetTokenInformation(me, TokenStatistics, &a, sizeof(a), &bytes) &&
++               GetTokenInformation(token.get(), TokenStatistics, &b, sizeof(b), &bytes) &&
++               a.AuthenticationId.LowPart == b.AuthenticationId.LowPart && a.AuthenticationId.HighPart == b.AuthenticationId.HighPart &&
++               EqualSid(wil::get_token_information<TOKEN_MANDATORY_LABEL>(me)->Label.Sid,
++                        wil::get_token_information<TOKEN_MANDATORY_LABEL>(token.get())->Label.Sid);
++    }
++}
++
++using namespace LFWaiting;
++
++// The production chord is reserved for the installed trio. A distinct chord
++// can exercise an isolated copy of that layout without joining this group.
++void WindowEmperor::_configureWaiting(const int index)
++{
++    const auto& binding = til::at(_bindings, index);
++    const auto exe = wil::QueryFullProcessImageNameW<std::wstring>();
++    constexpr std::wstring_view suffixes[]{
++        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn13\terminal-1.25.3551.0\WindowsTerminal.exe)",
++        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn13-dual\Left\WindowsTerminal.exe)",
++        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn13-dual\Right\WindowsTerminal.exe)"
++    };
++    for (size_t i = 0; i < std::size(suffixes); ++i)
++    {
++        const auto suffix = til::at(suffixes, i);
++        if (exe.size() < suffix.size() || _wcsicmp(exe.c_str() + (exe.size() - suffix.size()), suffix.data()) != 0)
++        {
++            continue;
++        }
++        const auto root = exe.substr(0, exe.size() - suffix.size());
++        if (binding.vkey == 'J' && binding.flags == (MOD_NOREPEAT | MOD_CONTROL | MOD_ALT))
++        {
++            wil::unique_cotaskmem_string local;
++            if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)) ||
++                _wcsicmp(root.c_str(), (std::wstring{ local.get() } + L"\\Programs").c_str()) != 0)
++            {
++                return;
++            }
++        }
++        for (size_t j = 0; j < _groupPaths.size(); ++j)
++        {
++            _groupPaths.at(j) = root;
++            _groupPaths.at(j).append(til::at(suffixes, j));
++        }
++        _role = i;
++        _waitingIndex = index;
++        _chord = (static_cast<uintptr_t>(binding.flags) << 16) | binding.vkey;
++        return;
++    }
++}
++
++// A property is a discovery hint only. Check the process independently before
++// exchanging anything. The window messages carry no titles, paths or pointers.
++size_t WindowEmperor::_peerRole(HWND window, DWORD& pid, const bool requireHolder) const noexcept
++try
++{
++    const auto none = _groupPaths.size();
++    if (!_chord || !window || window == _window.get())
++    {
++        return none;
++    }
++    const auto mark = reinterpret_cast<uintptr_t>(GetPropW(window, marker));
++    if ((mark >> 1) != _chord || (requireHolder && !(mark & 1)))
++    {
++        return none;
++    }
++    DWORD ownSession{}, peerSession{};
++    if (!GetWindowThreadProcessId(window, &pid) || pid == GetCurrentProcessId() ||
++        !ProcessIdToSessionId(GetCurrentProcessId(), &ownSession) || !ProcessIdToSessionId(pid, &peerSession) || ownSession != peerSession)
++    {
++        return none;
++    }
++    wil::unique_handle process{ OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) };
++    std::wstring exe(32768, L'\0');
++    DWORD length = gsl::narrow_cast<DWORD>(exe.size());
++    if (process && ::QueryFullProcessImageNameW(process.get(), 0, exe.data(), &length) && sameUser(process.get()))
++    {
++        for (size_t i = 0; i < none; ++i)
++        {
++            if (_role != i && _wcsicmp(exe.c_str(), _groupPaths.at(i).c_str()) == 0)
++            {
++                return i;
++            }
++        }
++    }
++    return none;
++}
++catch (...)
++{
++    return _groupPaths.size();
++}
++
++std::array<WaitPeer, 3> WindowEmperor::_waitingPeers() const
++{
++    struct Search
++    {
++        const WindowEmperor* self;
++        std::array<WaitPeer, 3> peers{};
++    } search{ this };
++    EnumWindows([](HWND window, LPARAM data) -> BOOL {
++        auto& state = *reinterpret_cast<Search*>(data);
++        DWORD pid{};
++        const auto role = state.self->_peerRole(window, pid, false);
++        if (role < state.peers.size())
++        {
++            state.peers.at(role) = { window, pid };
++        }
++        return TRUE;
++    }, reinterpret_cast<LPARAM>(&search));
++    return search.peers;
++}
++
++
++AppHost* WindowEmperor::_waitCursor(bool& front) const
++{
++    const auto foreground = GetForegroundWindow();
++    for (const auto& host : _windows)
++    {
++        if (host->GetWindow()->GetHandle() == foreground)
++        {
++            front = true;
++            return host.get();
++        }
++    }
++    front = false;
++    return _mostRecentWindow();
++}
++
++WindowEmperor::WaitTarget WindowEmperor::_waitTarget(const Segment part, AppHost* cursor) const
++{
++    bool passed = false;
++    for (const auto& host : _windows)
++    {
++        if (part != Whole && host.get() == cursor)
++        {
++            passed = true;
++            if (part == Current ? host->Logic().IsActivePaneWaiting() : host->Logic().HasWaitingPane(part == Before, part == After))
++            {
++                return { host, part == Before, part == After };
++            }
++        }
++        else if ((part == Whole || (part == After && passed) || (part == Before && !passed)) && host->Logic().HasWaitingPane(true, true))
++        {
++            return { host, true, true };
++        }
++    }
++    return {};
++}
++
++// The low four bits describe the available segments. The remaining bits
++// carry the last activation counter, comparable across all three processes.
++uint64_t WindowEmperor::_waitSnapshot() const
++{
++    bool front{};
++    const auto cursor = _waitCursor(front);
++    if (!cursor)
++    {
++        return 0;
++    }
++    auto result = static_cast<uint64_t>(cursor->GetLastActivatedTime()) << 4;
++    if (front)
++    {
++        result |= Front;
++    }
++    for (const auto part : { Current, After, Before })
++    {
++        if (_waitTarget(part, cursor).host)
++        {
++            result |= part;
++        }
++    }
++    return result;
++}
++
++static TerminalApp::SummonWindowBehavior waitingBehavior()
++{
++    TerminalApp::SummonWindowBehavior behavior;
++    behavior.MoveToCurrentDesktop(false);
++    behavior.ToggleVisibility(false);
++    behavior.DropdownDuration(0);
++    behavior.ToMonitor(TerminalApp::MonitorBehavior::InPlace);
++    return behavior;
++}
++
++void WindowEmperor::_showWait(const WaitTarget& target) const
++{
++    // Avoid waiting on a stalled foreground thread in the normal summon path.
++    const auto hwnd = target.host->GetWindow()->GetHandle();
++    if (IsIconic(hwnd))
++    {
++        ShowWindow(hwnd, SW_RESTORE);
++    }
++    const auto reveal = [&]() {
++        if (const auto logic = target.host->Logic(); logic && GetForegroundWindow() == hwnd)
++        {
++            logic.FocusWaitingPane(target.before, target.after);
++        }
++    };
++    SetForegroundWindow(hwnd);
++    if (GetForegroundWindow() == hwnd)
++    {
++        reveal();
++        return;
++    }
++    DWORD_PTR ignored{};
++    const auto foreground = GetForegroundWindow();
++    if (foreground && !SendMessageTimeoutW(foreground, WM_NULL, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 35, &ignored))
++    {
++        return;
++    }
++    if (target.host->Logic())
++    {
++        target.host->HandleSummon(waitingBehavior());
++        reveal();
++    }
++}
++
++void WindowEmperor::_cancelWaiting() noexcept
++{
++    KillTimer(_window.get(), probeTimer);
++    _probing = false;
++    _deadline = 0;
++    _grant = {};
++    _steps.clear();
++}
++
++void WindowEmperor::_beginWaiting()
++{
++    _cancelWaiting();
++    _peers = _waitingPeers();
++    const auto now = GetTickCount64();
++    _deadline = now + 350;
++    _probeUntil = now + 150;
++    _probing = true;
++    ++_sequence;
++    const auto snapshot = _waitSnapshot();
++    _peers.at(_role) = { _window.get(), GetCurrentProcessId(), snapshot >> 4, static_cast<unsigned>(snapshot & 15), true };
++    for (auto& peer : _peers)
++    {
++        if (peer.window && !peer.ready)
++        {
++            PostMessageW(peer.window, WM_LF_PROBE, reinterpret_cast<WPARAM>(_window.get()), _sequence);
++        }
++    }
++    _advanceWaiting(false);
++}
++
++// One shared probe deadline, then at most one outstanding focus ticket.
++// A timed-out or rejected ticket can never summon a second window later.
++void WindowEmperor::_advanceWaiting(const bool expired)
++{
++    const auto now = GetTickCount64();
++    if (!_deadline || now >= _deadline)
++    {
++        _cancelWaiting();
++        return;
++    }
++    if (_probing)
++    {
++        const auto missing = std::any_of(_peers.begin(), _peers.end(), [](const auto& p) { return p.window && !p.ready; });
++        if (missing && now < _probeUntil && SetTimer(_window.get(), probeTimer, gsl::narrow_cast<UINT>(_probeUntil - now), nullptr))
++        {
++            return;
++        }
++        _probing = false;
++        _steps = waitingOrder(_peers);
++        if (!missing && _steps.empty())
++        {
++            _cancelWaiting();
++            if (returnToTerminal(_peers))
++            {
++                _summonWaitingPane(waitingBehavior());
++            }
++            return;
++        }
++    }
++    if (expired && _grant.target && now < _grant.until)
++    {
++        return; // A timer message left in the queue by an earlier request.
++    }
++    _grant = {};
++    while (!_steps.empty() && GetTickCount64() < _deadline)
++    {
++        const auto step = _steps.front();
++        _steps.erase(_steps.begin());
++        if (step.role == _role)
++        {
++            bool front{};
++            const auto target = _waitTarget(step.part, _waitCursor(front));
++            if (target.host)
++            {
++                _cancelWaiting();
++                _showWait(target);
++                return;
++            }
++        }
++        else
++        {
++            const auto& peer = _peers.at(step.role);
++            DWORD pid{};
++            if (_peerRole(peer.window, pid, false) != step.role || pid != peer.pid)
++            {
++                continue;
++            }
++            const auto ticket = (static_cast<LPARAM>(++_sequence) << 4) | step.part;
++            const auto sent = GetTickCount64();
++            if (sent >= _deadline)
++            {
++                break;
++            }
++            const auto until = _steps.empty() ? _deadline : std::min(_deadline, sent + 85);
++            _grant = { peer.window, ticket, until };
++            AllowSetForegroundWindow(pid);
++            if (SetTimer(_window.get(), probeTimer, gsl::narrow_cast<UINT>(until - sent), nullptr) &&
++                PostMessageW(peer.window, WM_LF_GO, reinterpret_cast<WPARAM>(_window.get()), ticket))
++            {
++                return;
++            }
++            _grant = {};
++        }
++    }
++    _cancelWaiting();
++}
++
++LRESULT WindowEmperor::_waitingMessage(const UINT message, const WPARAM wParam, const LPARAM lParam)
++{
++    static_assert(sizeof(WPARAM) == 8); // LF x64. USER handles have 32 significant bits.
++    const auto sender = reinterpret_cast<HWND>(wParam);
++    if (message == WM_LF_CLAIM)
++    {
++        // Only this branch is synchronous. No XAML, COM or outbound calls.
++        if (InSendMessage() && _grant.accept(sender, lParam, GetTickCount64()))
++        {
++            _cancelWaiting();
++            return 1;
++        }
++        return 0;
++    }
++    if (InSendMessage() || !_chord)
++    {
++        return 0;
++    }
++    DWORD pid{};
++    if (message == WM_LF_PROBE && _peerRole(sender, pid, true) < _peers.size())
++    {
++        const auto reply = (static_cast<WPARAM>(lParam) << 32) | HandleToULong(_window.get());
++        PostMessageW(sender, WM_LF_REPLY, reply, static_cast<LPARAM>(_waitSnapshot()));
++    }
++    else if (message == WM_LF_REPLY && _probing && (wParam >> 32) == _sequence && GetTickCount64() < _probeUntil)
++    {
++        const auto from = reinterpret_cast<HWND>(static_cast<uintptr_t>(static_cast<uint32_t>(wParam)));
++        const auto role = _peerRole(from, pid, false);
++        if (role < _peers.size())
++        {
++            auto& peer = _peers.at(role);
++            if (!peer.ready && peer.window == from && peer.pid == pid)
++            {
++                peer.ready = true;
++                peer.stamp = static_cast<uint64_t>(lParam) >> 4;
++                peer.flags = static_cast<unsigned>(lParam & 15);
++                _advanceWaiting(false);
++            }
++        }
++    }
++    else if (message == WM_LF_GO && _peerRole(sender, pid, true) < _peers.size())
++    {
++        const auto part = static_cast<Segment>(lParam & 15);
++        if (part == Whole || part == After || part == Before || part == Current)
++        {
++            bool front{};
++            const auto target = _waitTarget(part, _waitCursor(front));
++            if (!target.host)
++            {
++                PostMessageW(sender, WM_LF_REJECT, reinterpret_cast<WPARAM>(_window.get()), lParam);
++            }
++            else
++            {
++                DWORD_PTR granted{};
++                if (SendMessageTimeoutW(sender, WM_LF_CLAIM, reinterpret_cast<WPARAM>(_window.get()), lParam,
++                                        SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 45, &granted) && granted == 1)
++                {
++                    _showWait(target);
++                }
++            }
++        }
++    }
++    else if (message == WM_LF_REJECT && _grant.target && _grant.target == sender && _grant.ticket == lParam)
++    {
++        _advanceWaiting(false);
++    }
++    return 0;
++}
++
+ 
+ LRESULT WindowEmperor::_messageHandler(HWND window, UINT const message, WPARAM const wParam, LPARAM const lParam) noexcept
+ {
+@@ -1104,8 +1581,42 @@
+                 _dispatchCommandlineCommon(argv, handoff.cwd, handoff.env, handoff.show);
+             }
+             return 0;
++        case WM_LF_PROBE:
++        case WM_LF_REPLY:
++        case WM_LF_GO:
++        case WM_LF_CLAIM:
++        case WM_LF_REJECT:
++            return _waitingMessage(message, wParam, lParam);
++        case WM_LF_RETRY:
++            if ((!wParam || wParam == _chord) && !_retryPosted && _waitingIndex >= 0)
++            {
++                _retryPosted = PostMessageW(window, WM_LF_REBIND, _chord, 0) != FALSE;
++            }
++            return 0;
++        case WM_LF_REBIND:
++            _retryPosted = false;
++            if (wParam == _chord)
++            {
++                _retryWaiting();
++            }
++            return 0;
++        case WM_TIMER:
++            if (wParam == LFWaiting::probeTimer && !InSendMessage())
++            {
++                _advanceWaiting(true);
++                return 0;
++            }
++            if (wParam == LFWaiting::retryTimer)
++            {
++                _retryWaiting();
++                return 0;
++            }
++            return DefWindowProcW(window, message, wParam, lParam);
+         case WM_HOTKEY:
+-            _hotkeyPressed(static_cast<long>(wParam));
++            if (wParam <= INT_MAX)
++            {
++                _hotkeyPressed(static_cast<long>(wParam), lParam);
++            }
+             return 0;
+         case WM_QUERYENDSESSION:
+             // For WM_QUERYENDSESSION and WM_ENDSESSION, refer to:
+@@ -1384,13 +1895,27 @@
+ #pragma endregion
+ #pragma region GlobalHotkeys
+ 
+-void WindowEmperor::_hotkeyPressed(const long hotkeyIndex)
+-{
+-    if (hotkeyIndex < 0 || static_cast<size_t>(hotkeyIndex) > _hotkeys.size())
++void WindowEmperor::_hotkeyPressed(const long hotkeyIndex, const LPARAM chord)
++{
++    if (!validHotkey(hotkeyIndex, _hotkeys.size()))
+     {
+         return;
+     }
+ 
++    const auto& binding = til::at(_bindings, hotkeyIndex);
++    constexpr auto modifierMask = ~static_cast<UINT>(MOD_NOREPEAT);
++    if (!binding.acquired || (LOWORD(chord) & modifierMask) != (binding.flags & modifierMask) || HIWORD(chord) != binding.vkey)
++    {
++        return;
++    }
++    if (hotkeyIndex == _waitingIndex)
++    {
++        if (!InSendMessage())
++        {
++            _beginWaiting();
++        }
++        return;
++    }
+     const auto& summonArgs = til::at(_hotkeys, hotkeyIndex);
+ 
+     // desktop:any - MoveToCurrentDesktop=false, OnCurrentDesktop=false
+@@ -1433,7 +1958,7 @@
+     _dispatchCommandlineCommon(argv, cwd, env, SW_SHOWDEFAULT);
+ }
+ 
+-void WindowEmperor::_registerHotKey(const int index, const winrt::Microsoft::Terminal::Control::KeyChord& hotkey) noexcept
++void WindowEmperor::_registerHotKey(const int index, const winrt::Microsoft::Terminal::Control::KeyChord& hotkey)
+ {
+     const auto vkey = hotkey.Vkey();
+     auto hotkeyFlags = MOD_NOREPEAT;
+@@ -1445,34 +1970,102 @@
+         WI_SetFlagIf(hotkeyFlags, MOD_SHIFT, WI_IsFlagSet(modifiers, VirtualKeyModifiers::Shift));
+     }
+ 
+-    // TODO GH#8888: We should display a warning of some kind if this fails.
+-    // This can fail if something else already bound this hotkey.
+-    LOG_IF_WIN32_BOOL_FALSE(::RegisterHotKey(_window.get(), index, hotkeyFlags, vkey));
+-}
+-
+-// Method Description:
+-// - Call UnregisterHotKey once for each previously registered hotkey.
+-// Return Value:
+-// - <none>
+-void WindowEmperor::_unregisterHotKey(const int index) noexcept
+-{
+-    LOG_IF_WIN32_BOOL_FALSE(::UnregisterHotKey(_window.get(), index));
++    _bindings.push_back({ static_cast<UINT>(hotkeyFlags), static_cast<UINT>(vkey) });
++    const auto& args = til::at(_hotkeys, index);
++    if (args.WaitingPane())
++    {
++        if (Utils::IsRunningElevated())
++        {
++            OutputDebugStringW(L"Terminal LF: waiting hotkey disabled for elevated windows.\n");
++            return;
++        }
++        const auto production = vkey == 'J' && hotkeyFlags == (MOD_NOREPEAT | MOD_CONTROL | MOD_ALT);
++        if (!IsPackaged() && CascadiaSettings::IsPortableMode() &&
++            args.Monitor() == MonitorBehavior::Any && args.Desktop() == DesktopBehavior::Any && !args.ToggleVisibility() &&
++            (production || _waitingIndex == -1))
++        {
++            _configureWaiting(index);
++        }
++        if (production && _waitingIndex != index)
++        {
++            OutputDebugStringW(L"Terminal LF: Ctrl+Alt+J requires the installed portable group and reviewed summon settings.\n");
++            return;
++        }
++    }
++    _bind(index);
++}
++
++void WindowEmperor::_bind(const int index) noexcept
++{
++    auto& binding = til::at(_bindings, index);
++    binding.acquired = RegisterHotKey(_window.get(), index, binding.flags, binding.vkey) != FALSE;
++    const auto error = binding.acquired ? ERROR_SUCCESS : GetLastError();
++    binding.collision = error == ERROR_HOTKEY_ALREADY_REGISTERED && index == _waitingIndex;
++    if (index == _waitingIndex)
++    {
++        const auto value = (_chord << 1) | (binding.acquired ? 1u : 0u);
++        SetPropW(_window.get(), marker, reinterpret_cast<HANDLE>(value));
++        if (binding.collision)
++        {
++            // A crashed or legacy holder cannot send a release notification.
++            SetTimer(_window.get(), retryTimer, 2000, nullptr);
++        }
++        else
++        {
++            KillTimer(_window.get(), retryTimer);
++        }
++    }
++    if (!binding.acquired && !binding.collision)
++    {
++        LOG_WIN32(error);
++    }
++}
++
++void WindowEmperor::_retryWaiting() noexcept
++{
++    if (validHotkey(_waitingIndex, _bindings.size()) && til::at(_bindings, _waitingIndex).collision)
++    {
++        _bind(_waitingIndex);
++    }
++}
++
++void WindowEmperor::_clearBindings()
++{
++    _cancelWaiting();
++    KillTimer(_window.get(), retryTimer);
++    RemovePropW(_window.get(), marker);
++    bool released = false;
++    for (size_t i = 0; i < _bindings.size(); ++i)
++    {
++        if (_bindings.at(i).acquired)
++        {
++            const auto index = gsl::narrow_cast<int>(i);
++            if (UnregisterHotKey(_window.get(), index) && index == _waitingIndex)
++            {
++                released = true;
++            }
++        }
++    }
++    if (released)
++    {
++        for (const auto& peer : _waitingPeers())
++        {
++            if (peer.window)
++            {
++                PostMessageW(peer.window, WM_LF_RETRY, _chord, 0);
++            }
++        }
++    }
++    _bindings.clear();
++    _hotkeys.clear();
++    _waitingIndex = -1;
++    _role = _groupPaths.size();
++    _chord = 0;
+ }
+ 
+ void WindowEmperor::_setupGlobalHotkeys()
+ {
+-    // Unregister all previously registered hotkeys.
+-    //
+-    // RegisterHotKey(), will not unregister hotkeys automatically.
+-    // If a hotkey with a given HWND and ID combination already exists
+-    // then a duplicate one will be added, which we don't want.
+-    // (Additionally we want to remove hotkeys that were removed from the settings.)
+-    for (auto i = 0, count = gsl::narrow_cast<int>(_hotkeys.size()); i < count; ++i)
+-    {
+-        _unregisterHotKey(i);
+-    }
+-
+-    _hotkeys.clear();
++    _clearBindings();
+ 
+     // Re-register all current hotkeys.
+     for (const auto& [keyChord, cmd] : _app.Logic().GlobalHotkeys())
+@@ -1480,8 +2073,8 @@
+         if (auto summonArgs = cmd.ActionAndArgs().Args().try_as<Settings::Model::GlobalSummonArgs>())
+         {
+             const auto index = gsl::narrow_cast<int>(_hotkeys.size());
++            _hotkeys.emplace_back(summonArgs);
+             _registerHotKey(index, keyChord);
+-            _hotkeys.emplace_back(summonArgs);
+         }
+     }
+ }
+diff --git a/src/cascadia/WindowsTerminal/WindowEmperor.h b/src/cascadia/WindowsTerminal/WindowEmperor.h
+--- a/src/cascadia/WindowsTerminal/WindowEmperor.h
++++ b/src/cascadia/WindowsTerminal/WindowEmperor.h
+@@ -19,6 +19,54 @@
+ 
+ class AppHost;
+ 
++namespace LFWaiting
++{
++    // BEGIN Waiting rules
++    enum Segment : unsigned
++    {
++        Current = 1,
++        After = 2,
++        Before = 4,
++        Whole = Current | After | Before,
++        Front = 8,
++    };
++
++    struct WaitPeer
++    {
++        HWND window{};
++        DWORD pid{};
++        uint64_t stamp{};
++        unsigned flags{};
++        bool ready{};
++    };
++
++    struct Step
++    {
++        size_t role;
++        Segment part;
++    };
++
++    struct WaitGrant
++    {
++        HWND target{};
++        LPARAM ticket{};
++        ULONGLONG until{};
++
++        bool accept(HWND from, LPARAM id, ULONGLONG now) noexcept
++        {
++            if (!target || target != from || ticket != id || now >= until)
++            {
++                return false;
++            }
++            *this = {};
++            return true;
++        }
++    };
++    // END Waiting rules
++}
++
++
++
+ class WindowEmperor
+ {
+ public:
+@@ -28,6 +76,13 @@
+         WM_MESSAGE_BOX_CLOSED,
+         WM_IDENTIFY_ALL_WINDOWS,
+         WM_NOTIFY_FROM_NOTIFICATION_AREA,
++        WM_LF_PROBE = WM_APP + 0x4c0,
++        WM_LF_REPLY,
++        WM_LF_GO,
++        WM_LF_CLAIM,
++        WM_LF_REJECT,
++        WM_LF_RETRY,
++        WM_LF_REBIND,
+     };
+ 
+     HWND GetMainWindow() const noexcept;
+@@ -62,9 +117,52 @@
+     safe_void_coroutine _showMessageBox(winrt::hstring message, bool error);
+     void _notificationAreaMenuRequested(WPARAM wParam);
+     void _notificationAreaMenuClicked(WPARAM wParam, LPARAM lParam) const;
+-    void _hotkeyPressed(long hotkeyIndex);
+-    void _registerHotKey(int index, const winrt::Microsoft::Terminal::Control::KeyChord& hotkey) noexcept;
+-    void _unregisterHotKey(int index) noexcept;
++    void _hotkeyPressed(long hotkeyIndex, LPARAM chord);
++    void _registerHotKey(int index, const winrt::Microsoft::Terminal::Control::KeyChord& hotkey);
++    struct Binding
++    {
++        UINT flags;
++        UINT vkey;
++        bool acquired = false;
++        bool collision = false;
++    };
++
++    struct WaitTarget
++    {
++        std::shared_ptr<AppHost> host;
++        bool before = false;
++        bool after = false;
++    };
++
++    void _bind(int index) noexcept;
++    void _retryWaiting() noexcept;
++    void _clearBindings();
++    void _configureWaiting(int index);
++    size_t _peerRole(HWND window, DWORD& pid, bool requireHolder) const noexcept;
++    std::array<LFWaiting::WaitPeer, 3> _waitingPeers() const;
++    WaitTarget _waitTarget(LFWaiting::Segment part, AppHost* cursor) const;
++    AppHost* _waitCursor(bool& front) const;
++    uint64_t _waitSnapshot() const;
++    void _showWait(const WaitTarget& target) const;
++    void _beginWaiting();
++    void _cancelWaiting() noexcept;
++    void _advanceWaiting(bool expired);
++    LRESULT _waitingMessage(UINT message, WPARAM wParam, LPARAM lParam);
++
++    std::vector<Binding> _bindings;
++    std::array<std::wstring, 3> _groupPaths{};
++    size_t _role = 3;
++    int _waitingIndex = -1;
++    uintptr_t _chord = 0;
++    uint32_t _sequence = 0;
++    std::array<LFWaiting::WaitPeer, 3> _peers{};
++    std::vector<LFWaiting::Step> _steps;
++    LFWaiting::WaitGrant _grant{};
++    ULONGLONG _deadline = 0;
++    ULONGLONG _probeUntil = 0;
++    bool _probing = false;
++    bool _retryPosted = false;
++
+     void _setupGlobalHotkeys();
+     void _setupSessionPersistence(bool enabled);
+     void _persistState(const winrt::Microsoft::Terminal::Settings::Model::ApplicationState& state) const;
