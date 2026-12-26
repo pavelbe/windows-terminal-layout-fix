@@ -1,0 +1,148 @@
+diff --git a/src/cascadia/TerminalApp/Tab.cpp b/src/cascadia/TerminalApp/Tab.cpp
+--- a/src/cascadia/TerminalApp/Tab.cpp
++++ b/src/cascadia/TerminalApp/Tab.cpp
+@@ -47,6 +47,17 @@
+     return bg * bg >= 1.05 * 0.05 ? til::color{ 0, 0, 0 } : til::color{ 0xFF, 0xFF, 0xFF };
+ }
+ 
++// The agent watcher leaves the ring paused and cycles 25/50/75/100.
++// An amber project uses a red pulse. Track the two cycles separately.
++static unsigned _signalMarker(const til::color color) noexcept
++{
++    if (color.r == 0xFF && color.g == 0xB3 && color.b == 0)
++    {
++        return 0x0F;
++    }
++    return color.r == 0xFF && color.g == 0x3B && color.b == 0x30 ? 0xF0 : 0;
++}
++
+ namespace winrt::TerminalApp::implementation
+ {
+     Tab::Tab(std::shared_ptr<Pane> rootPane)
+@@ -150,7 +161,11 @@
+     // - sender, e: not used
+     void Tab::_AttentionTimerTick(const Windows::Foundation::IInspectable& /*sender*/, const Windows::Foundation::IInspectable& /*e*/)
+     {
+-        _SetAttentionLit(!_attentionLit);
++        // A tick can already be queued when the visit or clear stops the timer.
++        if (_attentionColor && !_attentionSeen && !_focused())
++        {
++            _SetAttentionLit(!_attentionLit);
++        }
+     }
+ 
+     // Method Description:
+@@ -164,6 +179,7 @@
+         std::vector<std::pair<uint32_t, uint64_t>> waiting;
+         waiting.reserve(_waitingPanes.size());
+         auto hasError = false;
++        auto reminder = false;
+         if (_rootPane)
+         {
+             _rootPane->WalkTree([&](const auto& pane) {
+@@ -171,20 +187,44 @@
+                 const auto state = content ? content.TaskbarState() : 0;
+                 if (state == 2 || state == 4)
+                 {
+-                    waiting.emplace_back(pane->Id().value_or(std::numeric_limits<uint32_t>::max()), state);
++                    const auto id = pane->Id().value_or(std::numeric_limits<uint32_t>::max());
++                    waiting.emplace_back(id, state);
+                     hasError = hasError || state == 2;
++                    if (_attentionSeen && state == 4)
++                    {
++                        // Only the watcher resumes alternating the tab color after
++                        // a visit. One full steady cycle must precede its off phase.
++                        const auto progress = content.TaskbarProgress();
++                        if (progress && progress <= 100 && progress % 25 == 0)
++                        {
++                            const auto color = content.TabColor();
++                            const auto marker = color ? _signalMarker(til::color{ color.Value() }) : 0u;
++                            auto& frames = _steadyFrames[id];
++                            const auto complete = frames == 0x0F || frames == 0xF0;
++                            if (complete && marker != frames && progress % 50 == 0)
++                            {
++                                reminder = true;
++                            }
++                            const auto quarter = 1u << (progress / 25 - 1);
++                            frames = (frames | quarter | (quarter << 4)) & marker;
++                        }
++                        else
++                        {
++                            _steadyFrames.erase(id);
++                        }
++                    }
+                 }
+             });
+         }
+ 
+-        // Applications repeat their progress state. Only a pane that was not
+-        // waiting before, or an error after a pause, is a new signal.
+-        auto newSignal = false;
++        // Repeated progress alone never starts a second blink.
++        auto newSignal = reminder && !_focused();
+         if (waiting != _waitingPanes)
+         {
+-            newSignal = std::any_of(waiting.begin(), waiting.end(), [&](const auto& pane) {
++            newSignal = newSignal || std::any_of(waiting.begin(), waiting.end(), [&](const auto& pane) {
+                 return std::find(_waitingPanes.begin(), _waitingPanes.end(), pane) == _waitingPanes.end();
+             });
++            _steadyFrames.clear();
+             _waitingPanes = std::move(waiting);
+             if (_rootPane)
+             {
+@@ -196,8 +236,8 @@
+         {
+             _attentionTimer.Stop();
+             _attentionSeen = false;
++            _attentionColor.reset();
+             _SetAttentionLit(false);
+-            _attentionColor.reset();
+             return;
+         }
+ 
+@@ -213,6 +253,7 @@
+ 
+         if (newSignal)
+         {
++            _steadyFrames.clear();
+             _attentionSeen = false;
+             // The taskbar button flashes if another window has the focus.
+             TabRaiseVisualBell.raise();
+@@ -2532,7 +2573,22 @@
+         // then look to _themeColor to see if there's a value there.
+         // Otherwise, clear our color, falling back to the TabView defaults.
+         // A lit attention signal goes before all of them.
+-        const auto currentColor = GetTabColor();
++        auto currentColor = GetTabColor();
++        // The sender also pulses OSC 4;264 for older terminals. Keep its
++        // independent clock out of the dark half of the native blink.
++        const auto activeId = _activePane ? _activePane->Id() : std::nullopt;
++        if (!_runtimeTabColor)
++        {
++            if (!currentColor || !_signalMarker(til::color{ currentColor.value() }))
++            {
++                _projectTabColor = currentColor;
++                _projectTabPane = activeId;
++            }
++            else if (_attentionColor && !_focused() && activeId && _projectTabPane == activeId)
++            {
++                currentColor = _projectTabColor;
++            }
++        }
+         if (_attentionLit && _attentionColor)
+         {
+             _ApplyTabColorOnUIThread(*_attentionColor);
+diff --git a/src/cascadia/TerminalApp/Tab.h b/src/cascadia/TerminalApp/Tab.h
+--- a/src/cascadia/TerminalApp/Tab.h
++++ b/src/cascadia/TerminalApp/Tab.h
+@@ -218,6 +218,10 @@
+         SafeDispatcherTimer _attentionTimer;
+         std::optional<til::color> _attentionColor{};
+         std::vector<std::pair<uint32_t, uint64_t>> _waitingPanes;
++        // Quarter-ring frames observed in one steady alert color, by pane.
++        std::unordered_map<uint32_t, unsigned> _steadyFrames;
++        std::optional<winrt::Windows::UI::Color> _projectTabColor;
++        std::optional<uint32_t> _projectTabPane;
+         bool _attentionLit{ false };
+         bool _attentionSeen{ false };
+         void _AttentionTimerTick(const Windows::Foundation::IInspectable& sender, const Windows::Foundation::IInspectable& e);

@@ -44,6 +44,7 @@ def main():
 #include <optional>
 #include <string>
 #include <utility>
+#include <unordered_map>
 #include <vector>
 
 namespace til { struct color { uint8_t r, g, b; }; }
@@ -84,9 +85,20 @@ struct Pane {
     uint32_t id;
     uint64_t state;
     int reads = 0;
+    uint64_t progress = 0;
+    std::optional<til::color> color;
     struct Content {
         Pane* p;
         uint64_t TaskbarState() const { return ++p->reads, p->state; }
+        uint64_t TaskbarProgress() const { return p->progress; }
+        auto TabColor() const {
+            struct ColorRef {
+                std::optional<til::color> val;
+                explicit operator bool() const { return val.has_value(); }
+                til::color Value() const { return val.value(); }
+            };
+            return ColorRef{p->color};
+        }
         explicit operator bool() const { return true; }
     };
     Content GetContent() { return {this}; }
@@ -98,9 +110,15 @@ struct Root {
     template<class F> void WalkTree(F f) { for (auto& p : panes) f(&p); }
 };
 using Waiting = std::vector<std::pair<uint32_t, uint64_t>>;
-auto update(Root* _rootPane, Waiting& _waitingPanes) {
+using Frames = std::unordered_map<uint32_t, unsigned>;
+auto update(Root* _rootPane, Waiting& _waitingPanes, Frames& _steadyFrames, bool _attentionSeen = false) {
+    const auto _focused = [] { return false; };
 ''' + section(tab[tab.index('void Tab::_UpdateAttention()'):], 'std::vector<std::pair', 'if (_waitingPanes.empty())') + r'''
     return std::pair{ newSignal, hasError };
+}
+auto update(Root* root, Waiting& waiting) {
+    Frames frames;
+    return update(root, waiting, frames);
 }
 int main() {
     bool ok = true;
@@ -127,6 +145,28 @@ int main() {
     root.panes[1].state = 2;
     check(update(&root, waiting) == std::pair{true, true}, "pause to error");
     check(update(nullptr, waiting) == std::pair{false, false} && waiting.empty(), "detach");
+    // The watcher alternates color and advances the same paused ring. A visit
+    // freezes the color only. The first off phase after that is a reminder.
+    Frames frames;
+    Root split{ { { 1, 0 }, { 2, 4 } } };
+    auto& pane = split.panes[1];
+    auto phase = [&](uint64_t progress, std::optional<til::color> color) {
+        pane.progress = progress;
+        pane.color = color;
+        return update(&split, waiting, frames, true).first;
+    };
+    constexpr til::color amber{255,179,0}, red{255,59,48}, blue{51,102,204};
+    update(&split, waiting, frames);
+    check(!phase(25, amber) && !phase(50, blue) && !phase(75, amber) && !phase(100, blue),
+          "unseen sibling pulse cannot count as a second reminder");
+    check(!phase(25, amber) && !phase(50, amber) && !phase(75, amber) && !phase(100, amber)
+          && !phase(25, amber), "visited dialog still animates without a new signal");
+    check(phase(50, blue), "unanswered dialog re-arms without dropping paused state");
+    check(!phase(75, amber) && !phase(100, blue), "one reminder edge per steady interval");
+    for (auto v : {25, 50, 75, 100}) phase(v, red);
+    check(phase(50, std::nullopt), "red attention and default project color");
+    for (auto v : {25, 50, 75, 100}) phase(v, blue);
+    check(!phase(50, std::nullopt), "ordinary progress color change stays quiet");
     bool contrast = true;
     for (int i = 0; i < 256; ++i) {
         const auto g = static_cast<uint8_t>(i);
