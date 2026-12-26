@@ -541,7 +541,8 @@ function Invoke-LoggedProcess {
         [string]$Name,
         [string]$Executable,
         [string[]]$Arguments,
-        [string]$WorkingDirectory
+        [string]$WorkingDirectory,
+        [ValidateRange(0, 86400)][int]$TimeoutSeconds = 0
     )
 
     $stdoutPath = Join-Path $RunDirectory "$Name.stdout.log"
@@ -581,12 +582,29 @@ function Invoke-LoggedProcess {
         if (-not $process.Start()) { throw "Could not start $Executable." }
         $stdoutCopy = $process.StandardOutput.BaseStream.CopyToAsync($stdoutStream)
         $stderrCopy = $process.StandardError.BaseStream.CopyToAsync($stderrStream)
-        $process.WaitForExit()
-        [System.Threading.Tasks.Task]::WaitAll(
-            [System.Threading.Tasks.Task[]]@($stdoutCopy, $stderrCopy)
-        )
+        # TAEF can hang while closing its host after the final test passed.
+        # Bound this runner and its redirected pipes independently of MSBuild.
+        $waitMs = if ($TimeoutSeconds) { 1000 * $TimeoutSeconds } else { -1 }
+        $timedOut = !$process.WaitForExit($waitMs)
+        if ($timedOut) {
+            if (!$process.HasExited) { $process.Kill($true) }
+            if (!$process.WaitForExit(10000)) { throw [TimeoutException]::new("Could not stop '$Name'.") }
+        }
+        $drainMs = if ($TimeoutSeconds) { 10000 } else { -1 }
+        $copies = [System.Threading.Tasks.Task[]]@($stdoutCopy, $stderrCopy)
+        if (![System.Threading.Tasks.Task]::WaitAll($copies, $drainMs)) {
+            throw [TimeoutException]::new("Output capture for '$Name' did not finish.")
+        }
         $phase.exitCode = $process.ExitCode
+        if ($timedOut) {
+            throw [TimeoutException]::new("Build phase '$Name' exceeded $TimeoutSeconds seconds. See $stdoutPath.")
+        }
         $phase.status = if ($process.ExitCode -eq 0) { 'SUCCEEDED' } else { 'FAILED' }
+    }
+    catch [TimeoutException] {
+        $phase.status = 'TIMED_OUT'
+        $phase.failure = $_.Exception.Message
+        throw
     }
     catch {
         $phase.status = 'START_OR_CAPTURE_FAILED'
@@ -1173,7 +1191,7 @@ exit [int]$testExit
         Save-Receipt
         Invoke-LoggedProcess -Name 'test-terminalcore' -Executable $PwshExe `
             -Arguments @('-NoProfile', '-File', $testRunnerPath, '-SourceRoot', $SourceRoot) `
-            -WorkingDirectory $SourceRoot
+            -WorkingDirectory $SourceRoot -TimeoutSeconds 120
 
     Assert-CandidateSource
     $Receipt.status = 'BUILT_AND_TESTED'
