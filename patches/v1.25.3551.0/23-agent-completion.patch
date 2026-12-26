@@ -1,0 +1,365 @@
+diff --git a/src/cascadia/TerminalApp/Tab.cpp b/src/cascadia/TerminalApp/Tab.cpp
+--- a/src/cascadia/TerminalApp/Tab.cpp
++++ b/src/cascadia/TerminalApp/Tab.cpp
+@@ -152,6 +152,49 @@
+     {
+         ShowBellIndicator(false);
+         _bellIndicatorTimer.Stop();
++    }
++
++    // A completion never changes the tab title, progress, focus or bell.
++    void Tab::_ShowCompletion(const uint32_t paneId)
++    {
++        ASSERT_UI_THREAD();
++        if (_contentEvents.find(paneId) == _contentEvents.end() || GetCombinedTaskbarState().State() != 0)
++        {
++            return;
++        }
++
++        _completionTimer.Stop();
++        _completedPane = paneId;
++        _tabStatus.IsAgentComplete(true);
++        if (_focused())
++        {
++            // The user can already see this tab. Background tabs keep the
++            // badge until the next visit and need no running timer.
++            if (!_completionTimer)
++            {
++                _completionTimer.Interval(std::chrono::milliseconds(3000));
++                _completionTimer.Tick({ get_weak(), &Tab::_CompletionTimerTick });
++            }
++            _completionTimer.Start();
++        }
++    }
++
++    void Tab::_ClearCompletion()
++    {
++        if (_completedPane)
++        {
++            _completionTimer.Stop();
++            _completedPane.reset();
++            _tabStatus.IsAgentComplete(false);
++        }
++    }
++
++    void Tab::_CompletionTimerTick(const Windows::Foundation::IInspectable& /*sender*/, const Windows::Foundation::IInspectable& /*e*/)
++    {
++        if (_completionTimer.IsEnabled())
++        {
++            _ClearCompletion();
++        }
+     }
+ 
+     // Method Description:
+@@ -553,6 +596,7 @@
+ 
+         if (_focused())
+         {
++            _ClearCompletion();
+             if (auto lastFocusedControl{ GetActiveTerminalControl() })
+             {
+                 lastFocusedControl.Focus(_focusState);
+@@ -1341,6 +1385,10 @@
+         {
+             // revoke the event handlers by resetting the event struct
+             // and remove it from the map
++            if (_completedPane == paneId)
++            {
++                _ClearCompletion();
++            }
+             _contentEvents.erase(paneId);
+         }
+     }
+@@ -1482,6 +1530,16 @@
+         if (const auto& terminal{ content.try_as<TerminalApp::TerminalPaneContent>() })
+         {
+             events.RestartTerminalRequested = terminal.RestartTerminalRequested(winrt::auto_revoke, { get_weak(), &Tab::_bubbleRestartTerminalRequested });
++            events.AgentCompleted = terminal.GetTermControl().AgentCompleted(
++                winrt::auto_revoke,
++                [dispatcher, weakThis, paneId](auto&&, auto&&) {
++                    std::ignore = dispatcher.TryEnqueue([weakThis, paneId]() {
++                        if (const auto tab{ weakThis.get() })
++                        {
++                            tab->_ShowCompletion(paneId);
++                        }
++                    });
++                });
+         }
+ 
+         if (_tabStatus.IsInputBroadcastActive())
+@@ -1542,6 +1600,8 @@
+         // Set the tab's progress ring to the active pane's progress
+         if (taskbarState > 0)
+         {
++            // Activity and requests for action in any pane supersede a completion.
++            _ClearCompletion();
+             if (taskbarState == 3)
+             {
+                 // 3 is the indeterminate state, set the progress ring as such
+@@ -1709,6 +1769,7 @@
+                     }
+                 }
+                 tab->_focusState = WUX::FocusState::Programmatic;
++                tab->_ClearCompletion();
+                 // This tab has gained focus, remove the bell indicator if it is active
+                 if (tab->_tabStatus.BellIndicator())
+                 {
+diff --git a/src/cascadia/TerminalApp/Tab.h b/src/cascadia/TerminalApp/Tab.h
+--- a/src/cascadia/TerminalApp/Tab.h
++++ b/src/cascadia/TerminalApp/Tab.h
+@@ -188,6 +188,7 @@
+ 
+             // These events literally only apply if the content is a TermControl.
+             winrt::Microsoft::Terminal::Control::TermControl::KeySent_revoker KeySent;
++            winrt::Microsoft::Terminal::Control::TermControl::AgentCompleted_revoker AgentCompleted;
+             winrt::Microsoft::Terminal::Control::TermControl::CharSent_revoker CharSent;
+             winrt::Microsoft::Terminal::Control::TermControl::StringSent_revoker StringSent;
+ 
+@@ -209,6 +210,12 @@
+         winrt::Windows::UI::Xaml::Controls::TextBox::LayoutUpdated_revoker _tabRenameBoxLayoutUpdatedRevoker;
+ 
+         void _Setup();
++
++        SafeDispatcherTimer _completionTimer;
++        std::optional<uint32_t> _completedPane;
++        void _ShowCompletion(uint32_t paneId);
++        void _ClearCompletion();
++        void _CompletionTimerTick(const Windows::Foundation::IInspectable& sender, const Windows::Foundation::IInspectable& e);
+ 
+         SafeDispatcherTimer _bellIndicatorTimer;
+         void _BellIndicatorTimerTick(const Windows::Foundation::IInspectable& sender, const Windows::Foundation::IInspectable& e);
+diff --git a/src/cascadia/TerminalApp/TabHeaderControl.xaml b/src/cascadia/TerminalApp/TabHeaderControl.xaml
+--- a/src/cascadia/TerminalApp/TabHeaderControl.xaml
++++ b/src/cascadia/TerminalApp/TabHeaderControl.xaml
+@@ -28,6 +28,20 @@
+                           IsIndeterminate="{x:Bind TabStatus.IsProgressRingIndeterminate, Mode=OneWay}"
+                           Visibility="{x:Bind TabStatus.IsProgressRingActive, Mode=OneWay}"
+                           Value="{x:Bind TabStatus.ProgressValue, Mode=OneWay}" />
++        <Grid x:Name="HeaderAgentCompletion"
++              Width="16"
++              Height="16"
++              Margin="0,0,6,0"
++              IsHitTestVisible="False"
++              Visibility="{x:Bind TabStatus.IsAgentComplete, Mode=OneWay}">
++            <Ellipse Fill="#107C41" Stroke="White" StrokeThickness="1" />
++            <Path Data="M 4,8 L 7,11 L 12,5.5"
++                  Stroke="White"
++                  StrokeThickness="1.8"
++                  StrokeStartLineCap="Round"
++                  StrokeEndLineCap="Round"
++                  StrokeLineJoin="Round" />
++        </Grid>
+         <FontIcon x:Name="HeaderBellIndicator"
+                   Margin="0,0,8,0"
+                   FontFamily="{ThemeResource SymbolThemeFontFamily}"
+diff --git a/src/cascadia/TerminalApp/TerminalTabStatus.idl b/src/cascadia/TerminalApp/TerminalTabStatus.idl
+--- a/src/cascadia/TerminalApp/TerminalTabStatus.idl
++++ b/src/cascadia/TerminalApp/TerminalTabStatus.idl
+@@ -18,5 +18,6 @@
+         Boolean IsReadOnlyActive { get; set; };
+         Boolean IsInputBroadcastActive { get; set; };
+         Windows.UI.Color TabColorIndicator { get; set; };
++        Boolean IsAgentComplete { get; set; };
+     }
+ }
+diff --git a/src/cascadia/TerminalApp/TerminalTabStatus.h b/src/cascadia/TerminalApp/TerminalTabStatus.h
+--- a/src/cascadia/TerminalApp/TerminalTabStatus.h
++++ b/src/cascadia/TerminalApp/TerminalTabStatus.h
+@@ -17,6 +17,7 @@
+         WINRT_OBSERVABLE_PROPERTY(bool, IsProgressRingActive, PropertyChanged.raise);
+         WINRT_OBSERVABLE_PROPERTY(bool, IsProgressRingIndeterminate, PropertyChanged.raise);
+         WINRT_OBSERVABLE_PROPERTY(bool, BellIndicator, PropertyChanged.raise);
++        WINRT_OBSERVABLE_PROPERTY(bool, IsAgentComplete, PropertyChanged.raise);
+         WINRT_OBSERVABLE_PROPERTY(bool, IsReadOnlyActive, PropertyChanged.raise);
+         WINRT_OBSERVABLE_PROPERTY(uint32_t, ProgressValue, PropertyChanged.raise);
+         WINRT_OBSERVABLE_PROPERTY(winrt::Windows::UI::Xaml::Media::Brush, ProgressRingBrush, PropertyChanged.raise, nullptr);
+diff --git a/src/cascadia/TerminalControl/ControlCore.cpp b/src/cascadia/TerminalControl/ControlCore.cpp
+--- a/src/cascadia/TerminalControl/ControlCore.cpp
++++ b/src/cascadia/TerminalControl/ControlCore.cpp
+@@ -117,6 +117,7 @@
+ 
+         auto pfnWarningBell = [this] { _terminalWarningBell(); };
+         _terminal->SetWarningBellCallback(pfnWarningBell);
++        _terminal->SetAgentCompletedCallback([this] { AgentCompleted.raise(*this, nullptr); });
+ 
+         auto pfnTitleChanged = [this](auto&& PH1) { _terminalTitleChanged(std::forward<decltype(PH1)>(PH1)); };
+         _terminal->SetTitleChangedCallback(pfnTitleChanged);
+diff --git a/src/cascadia/TerminalControl/ControlCore.h b/src/cascadia/TerminalControl/ControlCore.h
+--- a/src/cascadia/TerminalControl/ControlCore.h
++++ b/src/cascadia/TerminalControl/ControlCore.h
+@@ -278,6 +278,7 @@
+         til::typed_event<IInspectable, Control::TitleChangedEventArgs> TitleChanged;
+         til::typed_event<IInspectable, Control::WriteToClipboardEventArgs> WriteToClipboard;
+         til::typed_event<> WarningBell;
++        til::typed_event<> AgentCompleted;
+         til::typed_event<> TabColorChanged;
+         til::typed_event<> BackgroundColorChanged;
+         til::typed_event<IInspectable, Control::ScrollPositionChangedArgs> ScrollPositionChanged;
+diff --git a/src/cascadia/TerminalControl/ControlCore.idl b/src/cascadia/TerminalControl/ControlCore.idl
+--- a/src/cascadia/TerminalControl/ControlCore.idl
++++ b/src/cascadia/TerminalControl/ControlCore.idl
+@@ -218,6 +218,7 @@
+         event Windows.Foundation.TypedEventHandler<Object, Object> Attached;
+ 
+         event Windows.Foundation.TypedEventHandler<Object, CompletionsChangedEventArgs> CompletionsChanged;
++        event Windows.Foundation.TypedEventHandler<Object, Object> AgentCompleted;
+ 
+     };
+ }
+diff --git a/src/cascadia/TerminalControl/TermControl.cpp b/src/cascadia/TerminalControl/TermControl.cpp
+--- a/src/cascadia/TerminalControl/TermControl.cpp
++++ b/src/cascadia/TerminalControl/TermControl.cpp
+@@ -328,6 +328,7 @@
+         _revokers.TitleChanged = _core.TitleChanged(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleTitleChanged });
+         _revokers.TabColorChanged = _core.TabColorChanged(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleTabColorChanged });
+         _revokers.TaskbarProgressChanged = _core.TaskbarProgressChanged(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleSetTaskbarProgress });
++        _revokers.AgentCompleted = _core.AgentCompleted(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleAgentCompleted });
+         _revokers.ConnectionStateChanged = _core.ConnectionStateChanged(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleConnectionStateChanged });
+         _revokers.ShowWindowChanged = _core.ShowWindowChanged(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleShowWindowChanged });
+         _revokers.CloseTerminalRequested = _core.CloseTerminalRequested(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleCloseTerminalRequested });
+diff --git a/src/cascadia/TerminalControl/TermControl.h b/src/cascadia/TerminalControl/TermControl.h
+--- a/src/cascadia/TerminalControl/TermControl.h
++++ b/src/cascadia/TerminalControl/TermControl.h
+@@ -226,6 +226,7 @@
+         BUBBLED_FORWARDED_TYPED_EVENT(TitleChanged,             IInspectable, Control::TitleChangedEventArgs);
+         BUBBLED_FORWARDED_TYPED_EVENT(TabColorChanged,          IInspectable, IInspectable);
+         BUBBLED_FORWARDED_TYPED_EVENT(SetTaskbarProgress,       IInspectable, IInspectable);
++        BUBBLED_FORWARDED_TYPED_EVENT(AgentCompleted,          IInspectable, IInspectable);
+         BUBBLED_FORWARDED_TYPED_EVENT(ConnectionStateChanged,   IInspectable, IInspectable);
+         BUBBLED_FORWARDED_TYPED_EVENT(ShowWindowChanged,        IInspectable, Control::ShowWindowArgs);
+         BUBBLED_FORWARDED_TYPED_EVENT(CloseTerminalRequested,   IInspectable, IInspectable);
+@@ -465,6 +466,7 @@
+             Control::ControlCore::WriteToClipboard_revoker WriteToClipboard;
+             Control::ControlCore::TabColorChanged_revoker TabColorChanged;
+             Control::ControlCore::TaskbarProgressChanged_revoker TaskbarProgressChanged;
++            Control::ControlCore::AgentCompleted_revoker AgentCompleted;
+             Control::ControlCore::ConnectionStateChanged_revoker ConnectionStateChanged;
+             Control::ControlCore::ShowWindowChanged_revoker ShowWindowChanged;
+             Control::ControlCore::CloseTerminalRequested_revoker CloseTerminalRequested;
+diff --git a/src/cascadia/TerminalControl/TermControl.idl b/src/cascadia/TerminalControl/TermControl.idl
+--- a/src/cascadia/TerminalControl/TermControl.idl
++++ b/src/cascadia/TerminalControl/TermControl.idl
+@@ -170,5 +170,6 @@
+ 
+         // Frame palette entry before any starting tab color takes precedence.
+         Microsoft.Terminal.Core.OptionalColor ApplicationTabColor { get; };
++        event Windows.Foundation.TypedEventHandler<Object, Object> AgentCompleted;
+     }
+ }
+diff --git a/src/cascadia/TerminalCore/Terminal.hpp b/src/cascadia/TerminalCore/Terminal.hpp
+--- a/src/cascadia/TerminalCore/Terminal.hpp
++++ b/src/cascadia/TerminalCore/Terminal.hpp
+@@ -153,6 +153,7 @@
+     bool GetSystemMode(const Mode mode) const noexcept override;
+     void ReturnAnswerback() override;
+     void WarningBell() override;
++    void NotifyAgentCompletion() override;
+     void SetWindowTitle(const std::wstring_view title) override;
+     CursorType GetUserDefaultCursorStyle() const noexcept override;
+     bool ResizeWindow(const til::CoordType width, const til::CoordType height) override;
+@@ -235,6 +236,7 @@
+ 
+     void SetWriteInputCallback(std::function<void(std::wstring_view)> pfn) noexcept;
+     void SetWarningBellCallback(std::function<void()> pfn) noexcept;
++    void SetAgentCompletedCallback(std::function<void()> pfn) noexcept;
+     void SetTitleChangedCallback(std::function<void(std::wstring_view)> pfn) noexcept;
+     void SetCopyToClipboardCallback(std::function<void(wil::zwstring_view)> pfn) noexcept;
+     void SetScrollPositionChangedCallback(std::function<void(const int, const int, const int)> pfn) noexcept;
+@@ -334,6 +336,7 @@
+ private:
+     std::function<void(std::wstring_view)> _pfnWriteInput;
+     std::function<void()> _pfnWarningBell;
++    std::function<void()> _pfnAgentCompleted;
+     std::function<void(std::wstring_view)> _pfnTitleChanged;
+     std::function<void(wil::zwstring_view)> _pfnCopyToClipboard;
+ 
+diff --git a/src/cascadia/TerminalCore/TerminalApi.cpp b/src/cascadia/TerminalCore/TerminalApi.cpp
+--- a/src/cascadia/TerminalCore/TerminalApi.cpp
++++ b/src/cascadia/TerminalCore/TerminalApi.cpp
+@@ -84,6 +84,19 @@
+ void Terminal::WarningBell()
+ {
+     _pfnWarningBell();
++}
++
++void Terminal::SetAgentCompletedCallback(std::function<void()> pfn) noexcept
++{
++    _pfnAgentCompleted.swap(pfn);
++}
++
++void Terminal::NotifyAgentCompletion()
++{
++    if (_pfnAgentCompleted)
++    {
++        _pfnAgentCompleted();
++    }
+ }
+ 
+ void Terminal::SetWindowTitle(const std::wstring_view title)
+diff --git a/src/cascadia/UnitTests_TerminalCore/TerminalApiTest.cpp b/src/cascadia/UnitTests_TerminalCore/TerminalApiTest.cpp
+--- a/src/cascadia/UnitTests_TerminalCore/TerminalApiTest.cpp
++++ b/src/cascadia/UnitTests_TerminalCore/TerminalApiTest.cpp
+@@ -40,6 +40,7 @@
+         TEST_METHOD(AddHyperlinkCustomIdDifferentUri);
+ 
+         TEST_METHOD(SetTaskbarProgress);
++        TEST_METHOD(AgentCompletion);
+         TEST_METHOD(SetWorkingDirectory);
+     };
+ };
+@@ -314,6 +315,26 @@
+     VERIFY_ARE_NOT_EQUAL(oldAttributes.GetHyperlinkId(), tbi.GetCurrentAttributes().GetHyperlinkId());
+ }
+ 
++void TerminalCoreUnitTests::TerminalApiTest::AgentCompletion()
++{
++    Terminal term{ Terminal::TestDummyMarker{} };
++    DummyRenderer renderer{ &term };
++    term.Create({ 100, 100 }, 0, renderer);
++    auto& stateMachine = *term._stateMachine;
++    int notifications = 0;
++    int bells = 0;
++    term.SetAgentCompletedCallback([&]() { ++notifications; });
++    term.SetWarningBellCallback([&]() { ++bells; });
++    stateMachine.ProcessString(L"\x1b]9;4;1;100\x1b\\");
++    stateMachine.ProcessString(L"\x1b]9001;LF;Done;extra\x1b\\");
++    VERIFY_ARE_EQUAL(0, notifications);
++    stateMachine.ProcessString(L"\x1b]9001;LF;Done\x1b\\");
++    VERIFY_ARE_EQUAL(1, notifications);
++    VERIFY_ARE_EQUAL(0, bells);
++    VERIFY_ARE_EQUAL(gsl::narrow<size_t>(1), term.GetTaskbarState());
++    VERIFY_ARE_EQUAL(gsl::narrow<size_t>(100), term.GetTaskbarProgress());
++}
++
+ void TerminalCoreUnitTests::TerminalApiTest::SetTaskbarProgress()
+ {
+     Terminal term{ Terminal::TestDummyMarker{} };
+diff --git a/src/terminal/adapter/ITerminalApi.hpp b/src/terminal/adapter/ITerminalApi.hpp
+--- a/src/terminal/adapter/ITerminalApi.hpp
++++ b/src/terminal/adapter/ITerminalApi.hpp
+@@ -66,6 +66,8 @@
+ 
+         virtual void ReturnAnswerback() = 0;
+         virtual void WarningBell() = 0;
++        // Only the graphical Terminal has a tab header.
++        virtual void NotifyAgentCompletion() {}
+         virtual void SetWindowTitle(const std::wstring_view title) = 0;
+         virtual void UseAlternateScreenBuffer(const TextAttribute& attrs) = 0;
+         virtual void UseMainScreenBuffer() = 0;
+diff --git a/src/terminal/adapter/adaptDispatch.cpp b/src/terminal/adapter/adaptDispatch.cpp
+--- a/src/terminal/adapter/adaptDispatch.cpp
++++ b/src/terminal/adapter/adaptDispatch.cpp
+@@ -3843,6 +3843,13 @@
+ // - string: contains the parameters that define which action we do
+ void AdaptDispatch::DoWTAction(const std::wstring_view string)
+ {
++    // A payload-free LF notification. Never interpret titles or 100% progress.
++    if (string == L"LF;Done")
++    {
++        _api.NotifyAgentCompletion();
++        return;
++    }
++
+     const auto parts = Utils::SplitString(string, L';');
+ 
+     if (parts.size() < 1)

@@ -5,7 +5,8 @@
 param(
     [Parameter(Mandatory)][string]$PackageDirectory,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$ReceiptSha256,
-    [switch]$Run
+    [switch]$Run,
+    [switch]$Completion
 )
 
 Set-StrictMode -Version Latest
@@ -29,7 +30,7 @@ foreach ($item in $items) {
     }
 }
 if (-not $Run) {
-    Write-Output "Verified $($items.Count) files. Use -Run to open a disposable window for about 25 seconds."
+    Write-Output "Verified $($items.Count) files. Use -Run to open a disposable window."
     exit 0
 }
 
@@ -83,7 +84,17 @@ function Read-TabStrip {
                     }
                 }
             }
-            [pscustomobject]@{ rgb = $color.ToArgb() -band 0xffffff; ink = $ink }
+            $green = 0
+            if ($Completion) {
+                # Count the badge fill separately from the project background.
+                for ($i = 4; $i -lt 76; $i += 2) {
+                    for ($j = 7; $j -lt 26; $j += 2) {
+                        $pixel = $bitmap.GetPixel([int]($x + $r.Height * $i / 32), [int]($y + $r.Height * $j / 32))
+                        if (($pixel.ToArgb() -band 0xffffff) -eq 0x107c41) { $green++ }
+                    }
+                }
+            }
+            [pscustomobject]@{ rgb = $color.ToArgb() -band 0xffffff; ink = $ink; badge = ($green -ge 8) }
         }
     } finally { $bitmap.Dispose() }
 }
@@ -109,7 +120,20 @@ function Assert-TabPhase($index, $begin, $end, $phase, $mode, $accent = 0xffb300
     }
     $summary = "tab $index $phase edges=$edges lit=$lit/$($samples.Count) base=$restored ringLevels=$($ink.Count)"
     Write-Output $summary
-    if (!$ok) { throw "Expected $mode for $summary" }
+    if (!$ok) {
+        $base = '{0:x6}' -f $baseline[$index].rgb
+        $colors = ($samples | Group-Object rgb | ForEach-Object { '{0:x6}={1}' -f [int]$_.Name, $_.Count }) -join ','
+        throw "Expected $mode for $summary (original=$base measured=$colors)"
+    }
+}
+
+function Assert-Badge($index, $begin, $end, $visible, $reason) {
+    $samples = @($rows | Where-Object { $_.ms -ge $begin -and $_.ms -lt $end } | ForEach-Object { $_.strip[$index] })
+    $count = @($samples | Where-Object badge).Count
+    Write-Output "tab $index $reason badge=$count/$($samples.Count)"
+    if ($samples.Count -lt 3 -or $count -ne ([int]$visible * $samples.Count)) {
+        throw "Unexpected completion badge for $reason"
+    }
 }
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ('lf-tab-probe-' + [guid]::NewGuid().ToString('N'))
@@ -129,7 +153,15 @@ try {
         defaultProfile = $guid
         firstWindowPreference = 'defaultProfile'
         windowingBehavior = 'useNew'
-        theme = 'dark'
+        # A background tab is translucent. Keep the surface under it constant
+        # even when another application takes focus during the sample.
+        theme = 'LF probe'
+        themes = @(@{
+            name = 'LF probe'
+            window = @{ applicationTheme = 'dark' }
+            tab = @{ background = 'terminalBackground'; unfocusedBackground = '#00000000' }
+            tabRow = @{ background = '#2E2E2E'; unfocusedBackground = '#2E2E2E' }
+        })
         useAcrylicInTabRow = $false
         disableAnimations = $true
         profiles = @{ list = @(@{
@@ -140,6 +172,7 @@ try {
             closeOnExit = 'always'
         }) }
     } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$root\settings\settings.json"
+    if ($Completion) { [IO.File]::WriteAllText("$root\completion", 'on') }
     # Synthetic equivalent of the watcher's quarter-ring protocol. The sender
     # resumes the pulse early so the acceptance test needs no two-minute pause.
     Set-Content -LiteralPath "$root\send.ps1" -Value @'
@@ -159,10 +192,27 @@ while (![IO.File]::Exists("$PSScriptRoot\start")) {
     Start-Sleep -Milliseconds 50
 }
 $epoch = [long][IO.File]::ReadAllText("$PSScriptRoot\start")
+$completion = [IO.File]::Exists("$PSScriptRoot\completion")
+$done = "{0}]9001;LF;Done{1}" -f [char]27, $end
 for ($i = 0; $i -le 40; $i++) {
     $delay = $epoch + 600 * $i - [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds()
     if ($delay -gt 0) { Start-Sleep -Milliseconds $delay }
     if ([IO.File]::Exists("$PSScriptRoot\stop")) { break }
+    if ($completion) {
+        if ($Role -eq 'Pinned' -and $i -in 2,12) { [Console]::Write($done) }
+        if ($Role -eq 'Regular') {
+            if ($i -eq 2) { Send-Frame $blue 1 100 }
+            if ($i -eq 4) { Send-Frame $blue 0 0 }
+            if ($i -eq 6) { [Console]::Write(("{0}]9001;LF;Done;extra{1}" -f [char]27, $end)) }
+        }
+        if ($Role -eq 'Split' -and $i -in 2,9,16) { [Console]::Write($done) }
+        if ($Role -eq 'Partner') {
+            if ($i -eq 7) { Send-Frame $amber 4 25 }
+            if ($i -eq 14) { Send-Frame $blue 0 0 }
+            if ($i -eq 18) { Send-Frame $blue 2 50 }
+        }
+        continue
+    }
     if ($Role -in 'Idle','Partner' -or $i -lt 2) { continue }
     if ($i -ge 29 -and $i -lt 32 -or $i -ge 39) { Send-Frame $blue 0 0; continue }
     if ($Role -eq 'Split' -and $i -ge 32) { Send-Frame $blue 2 50; continue }
@@ -207,11 +257,13 @@ for ($i = 0; $i -le 40; $i++) {
     [IO.File]::WriteAllText("$root\go", "$epoch")
     [IO.File]::Move("$root\go", "$root\start")
     $phase = 0
+    $duration = if ($Completion) { 12500 } else { 23000 }
+    $visits = if ($Completion) { 1 } else { 3 }
     $rows = while ($true) {
         $ms = [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds() - $epoch
-        if ($ms -gt 23000) { break }
+        if ($ms -gt $duration) { break }
         if ($child.HasExited) { throw 'Unexpected early exit.' }
-        if ($phase -lt 3 -and $ms -ge (6000 + $phase * 1200)) {
+        if ($phase -lt $visits -and $ms -ge (6000 + $phase * 1200)) {
             $null = [TabProbe]::Bounds($handle, $child.Id)
             $selection = $tabs[@(0, 1, 3)[$phase]].GetCurrentPattern($pattern)
             $selection.Select()
@@ -221,6 +273,22 @@ for ($i = 0; $i -le 40; $i++) {
         }
         [pscustomobject]@{ ms = $ms; strip = @(Read-TabStrip) }
         Start-Sleep -Milliseconds 115
+    }
+    if ($Completion) {
+        Assert-Badge 0 100 1100 $false baseline
+        Assert-Badge 0 1700 5900 $true background
+        Assert-TabPhase 0 1700 5900 pinned-color clear
+        Assert-Badge 0 6350 7150 $false visited
+        Assert-Badge 0 7700 9900 $true selected
+        Assert-Badge 0 10800 12400 $false expired
+        Assert-Badge 1 200 12400 $false ordinary-progress-and-malformed
+        Assert-Badge 2 1700 4100 $true inactive-pane
+        Assert-Badge 2 4800 9500 $false question-priority
+        Assert-Badge 2 9950 10700 $true next-completion
+        Assert-Badge 2 11400 12400 $false error-priority
+        Assert-Badge 3 100 12400 $false idle
+        Write-Output 'PASS Windows tab completion and priority'
+        return
     }
     foreach ($index in 0,1,2) {
         Assert-TabPhase $index 1600 5800 first blink
