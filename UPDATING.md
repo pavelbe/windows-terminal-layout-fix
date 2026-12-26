@@ -1,8 +1,9 @@
 # Updating Windows Terminal and porting our patches
 
-**2026-12-26.** The current recipe targets [lf-attn6](docs/attn-candidate-20261226.md)
+**2026-12-26.** The current recipe targets [lf-attn8](docs/attn-reminders-20261226.md)
 on `v1.25.3551.0`. Use the numbered patches in `patches/v1.25.3551.0`
 in order, followed by the square icon. Earlier results for
+[lf-attn6](docs/attn-candidate-20261226.md),
 [lf-attn5](docs/attn-candidate-20261222.md) and [paste3](docs/paste-candidate-20261103.md)
 apply to those builds only.
 The first Stable build evidence remains in [the dated report](docs/upgrade-20261026.md).
@@ -84,9 +85,10 @@ Published `layout-fix.3` base: Stable `v1.25.2733.0`, commit
 It is a C++ source diff; **it cannot be applied to an EXE or MSIX**. Port and
 re-check it against the selected tag; a clean apply does not prove semantics.
 
-Current `lf-attn6` base: `v1.25.3551.0`, commit
-`b0ed9a1e1dbf715edf6f9188882cea3901037a51`. Use patches 01–20 on this tag.
-For `lf-attn5` stop at 19. For the two published archives use their own
+The current `lf-attn8` base is `v1.25.3551.0`, commit
+`b0ed9a1e1dbf715edf6f9188882cea3901037a51`. Use patches 01–22 on this tag.
+For `lf-attn5` stop at 19. For `lf-attn6` stop at 20 and use the build
+recipe at `c7ba0b2`. For the two published archives use their own
 bases above and the first seven (`layout-fix.3`) or three (`layout-fix.2`)
 unnumbered patches from README. Use an NTFS checkout for MSBuild.
 
@@ -262,6 +264,9 @@ The numbered patches include the layout, clipboard, diagnostics and menu
 changes, followed by attention, keyboard layout test and summon changes.
 Patch 20 corrects the Explorer shortcut and progress indicator and reduces
 work for unchanged lists of waiting panes.
+Patch 21 recognizes the watcher's return to alternating colors after a visit.
+Patch 22 reads the frame palette independently of the starting tab color.
+Rebuild the control and application together after the WinRT interface change.
 
 ### Earlier candidates on 1.25.2733.0
 
@@ -304,7 +309,7 @@ The earlier diag2 run is the pre-right-button fallback.
 ### Current recipe and output
 
 `$VersioningLocalProductVersion` identifies the EXE and DLL as
-`1.25.3551.0-local-layoutfix-attn6`. The numeric package version is
+`1.25.3551.0-local-layoutfix-attn8`. The numeric package version is
 `1.25.3551.0`. Use a new destination and keep the existing builds intact.
 
 `-Run` performs the two restores, Release/x64 CascadiaPackage build, Terminal
@@ -338,8 +343,8 @@ earlier `build/Package-Rmb3Candidate-20261101.ps1` is the pre-menu fallback, and
 pre-right-button fallback. Rebind pins from the exact build before packaging a
 different run.
 
-For the [current candidate](docs/attn-candidate-20261226.md), use
-[Package-AttnCandidate-20261226.ps1](build/Package-AttnCandidate-20261226.ps1). Keep
+For the [current candidate](docs/attn-reminders-20261226.md), use
+[Package-AttnCandidate8-20261226.ps1](build/Package-AttnCandidate8-20261226.ps1). Keep
 `PackagePreflight.ps1` and `Test-EmbeddedIcon.ps1` beside the pinned package
 script. Supply the reviewed square ICO through `-ExpectedIcon` if the original
 directory structure is unavailable. Select exact MSIX and XAML AppX inputs from the
@@ -347,14 +352,15 @@ same build. Never pick the first match. Use the read-only plan first. `-Run`
 reserves a new directory, unpacks the verified MSIX, invokes the pinned
 upstream distribution helper with `-TerminalLayout`, verifies icon group 101
 and records the inventory. Only then add the reviewed settings separately.
+Exercise an isolated copy using [Test-TabBlink.ps1](build/Test-TabBlink.ps1)
+and the [Windows smoke procedure](docs/attn-reminders-20261226.md#windows-smoke).
 See [shortcut guidance](assets/README.md).
 
 Every package recipe runs [the shared check](build/PackagePreflight.ps1)
 before extraction or destination creation. It checks both the Terminal MSIX
 and XAML dependency for private data. Do not call the upstream ZIP helper
 directly. Rebind a new recipe to a new run instead of changing historical
-input hashes. The paste recipes and `Package-AttnCandidate-20261222.ps1`
-remain tied to their own builds.
+input hashes. Keep older paste and attention packagers tied to their own builds.
 
 Native-error propagation is mandatory and scoped to the package script, without
 changing the PowerShell profile. In the base chain, `Merge-PriFiles.ps1` does

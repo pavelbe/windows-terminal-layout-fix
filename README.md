@@ -50,7 +50,9 @@ Its seven patches predate the menu, paste parity and attention changes.
 them and Ctrl+Alt+J opens a waiting pane from another program.
 [lf-attn6](docs/attn-candidate-20261226.md) reduces repeated pane scans,
 corrects the progress ring contrast and handles Explorer profile shortcuts
-by GUID or name. Owner acceptance remains open. Neither is a public release.
+by GUID or name. [lf-attn8](docs/attn-reminders-20261226.md) restores
+blinking when a visited dialog calls for attention again, including on
+tabs launched with `--tabColor`. These local builds await owner acceptance.
 
 **Owner-tested clipboard candidate:** `paste1` adds quoted screenshot paths,
 per-pane broadcast paste boundaries and the original-tab binding across async
@@ -421,7 +423,7 @@ Patch order depends on the base:
      In the separate `paste3` candidate.
 
 For the current `v1.25.3551.0` source use the separate [numbered patches](patches/v1.25.3551.0)
-01–20 and the square icon. The exact pins and source hashes are in
+01–22 and the square icon. The exact pins and source hashes are in
 [build/Build-StableCandidate-20261026.ps1](build/Build-StableCandidate-20261026.ps1)
 and [UPDATING.md](UPDATING.md). Do not apply the later patches to the published
 1.25.1912.0 archive without an explicit port and a new build.
@@ -571,7 +573,7 @@ Save work and finish agents first. Panes/output restore; live programs do not.
 - Published `layout-fix.2` base: [v1.25.1912.0](https://github.com/microsoft/terminal/tree/v1.25.1912.0),
   `1cea42d433253d95c4487a3037db48197b5e72f4`.
 - Published `layout-fix.3` base: `v1.25.2733.0`, `dc8ae365847d41f62d1ebca93815bb00959bc12f`.
-- Current `lf-attn6` recipe: `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
+- Current `lf-attn8` recipe uses `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
 - Original local patch commit: `a34eea7b524f7516c68014a14bb94e215520e0fc`.
 - [Full patch](patches/layout-fix.patch) changes three files: `TerminalPage.cpp`,
   `TerminalPage.h`, `TermControl.cpp`.
@@ -593,8 +595,9 @@ For `layout-fix.3` use the first seven on its own base. On that same base,
 `lf-menu3` uses ten, `paste1` eleven, `paste2` twelve and `paste3` thirteen.
 For the original paste builds take patches 9 and 10 from `aac43eb`. The two
 files now in the tree gained named Explorer targets on November 6.
-For `lf-attn5` and `lf-attn6` use the newer base and numbered patches
-01–19 or 01–20 respectively. Include the reviewed square icon for branded
+For attention builds use the newer base and numbered patches up to 19
+for `lf-attn5`, 20 for `lf-attn6` and 22 for `lf-attn8`.
+Include the reviewed square icon for branded
 builds. See [UPDATING.md](UPDATING.md) for the exact order and checks.
 
 The native checkout used for the current recipe is
