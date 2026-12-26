@@ -117,3 +117,53 @@ real question in everyday use. Keep existing sessions open. To roll back,
 use the previous shortcut. Earlier LF builds ignore the signal. If external
 launches were switched by running `wt`, run it in the preferred older
 portable build to restore that route.
+
+## Two monitors
+
+The optional pair gives each side a separate executable path, settings and
+session history. The unpackaged build includes its EXE path in the instance
+mutex (`WindowsTerminal/WindowEmperor.cpp`, `HandleCommandlineArgs`). Two
+links to the same executable could therefore send both launches to one
+process. Each link has empty arguments to avoid requesting extra tabs
+when restoring a layout.
+
+The [pair helper](../build/New-MonitorPair.ps1) reads the verified runtime
+inventory and the reviewed JSON. It creates fresh folders and adds only
+`initialPosition` to each settings file. It leaves all existing sessions,
+pins, launch routing and the original build in place. Keep the two ICO files
+beside the new folders. The window itself retains its embedded LF icon.
+
+On Windows with two horizontally arranged displays, use PowerShell 7.4+
+from the kit root and the `$package` and `$sha` above. Review the positions
+before the last command. A new pair needs a new destination and unused
+shortcut names.
+
+```powershell
+$pair = @{ PackageDirectory = $package; ReceiptSha256 = $sha; Destination = "$package-dual" }
+.\build\New-MonitorPair.ps1 @pair
+.\build\New-MonitorPair.ps1 @pair -Run
+```
+
+Pin **Terminal LF Attn9 — Левый** (teal left arrow) and
+**Terminal LF Attn9 — Правый** (purple right arrow) directly from the
+desktop. Use **Show more options** if necessary. Launch either or both.
+Initial placement uses the monitor work areas measured at creation.
+A saved layout takes precedence on subsequent launches. Moving a window
+and saving its layout can change its next monitor. For rollback, use the
+previous shortcuts. Keep any used pair directory until its separate
+sessions have been reviewed.
+
+[Test-MonitorPair.ps1](../build/Test-MonitorPair.ps1) takes the same
+`-PackageDirectory` and `-ReceiptSha256`. It verifies plan mode, a collision
+on the second shortcut, positions, icons and default shortcut behavior.
+`-Run` also opens two temporary windows for about eight seconds. On the
+two 2560×1080 monitors, the test observed separate maximized processes on
+DISPLAY1 and DISPLAY2 and two taskbar buttons with distinct EXE identities.
+Final pinning and pinned icon appearance remain manual checks.
+
+Both delivered copies matched all 55 runtime files and their reviewed JSON
+with one added line. To check the last-used side explicitly, use
+`build/Test-RuntimeState.sh --initial-position '-2520,40'` for the left
+or `build/Test-RuntimeState.sh --initial-position '40,40'` for the right
+on this setup. The default comparison remains byte-exact against the
+unmodified snapshot.

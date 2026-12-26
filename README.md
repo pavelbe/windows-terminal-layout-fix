@@ -55,6 +55,8 @@ blinking when a visited dialog calls for attention again, including on
 tabs launched with `--tabColor`. [lf-attn9](docs/attn-completion-20261226.md)
 shows a green check on tabs where Codex or Claude finished a reply. Visit
 the tab to clear it. A question or approval retains priority over completion.
+For independent left and right taskbar buttons, see the
+[two-monitor setup](docs/attn-completion-20261226.md#two-monitors).
 These local builds await owner acceptance.
 
 **Owner-tested clipboard candidate:** `paste1` adds quoted screenshot paths,
@@ -626,6 +628,8 @@ From this repository in WSL, inspect the HCA selection without recording a
 new launch. The default compares the selected JSON byte for byte with the
 working snapshot and reports drift even for an intentional version difference.
 The second command checks the older menu configuration explicitly.
+For a [monitor pair](docs/attn-completion-20261226.md#two-monitors), use
+`--initial-position X,Y` with the expected coordinates for the selected side.
 
 ```bash
 build/Test-RuntimeState.sh

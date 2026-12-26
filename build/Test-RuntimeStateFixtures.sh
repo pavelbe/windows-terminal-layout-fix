@@ -22,7 +22,7 @@ for dir in "$first" "$last"; do
 done
 check() {
     local rc=0
-    bash "$repo/build/Test-RuntimeState.sh" >"$work/result" 2>&1 || rc=$?
+    bash "$repo/build/Test-RuntimeState.sh" "${@:4}" >"$work/result" 2>&1 || rc=$?
     if [[ $rc != "$1" ]] || ! grep -Fq "$2" "$work/result"; then
         cat "$work/result"
         echo "FAIL  $3 (exit $rc)" >&2
@@ -33,6 +33,16 @@ check() {
 printf '{}\n' >"$first/settings/settings.json"
 printf '%s\n' "$last" >"$record"
 check 0 'last-used' 'selected snapshot matches despite last-resort drift'
+{
+    printf '{\n    "initialPosition": "-2520,40",\n'
+    tail -n +2 "$repo/settings/settings.json"
+} >"$last/settings/settings.json"
+check 1 'settings differ' 'monitor position stays opt-in'
+check 0 'settings match' 'left monitor position matches' --initial-position '-2520,40'
+check 1 'settings differ' 'wrong side still fails' --initial-position '40,40'
+check 2 'Usage:' 'malformed position refused' --initial-position '1,2,3'
+printf '\n' >>"$last/settings/settings.json"
+check 1 'settings differ' 'other drift stays visible' --initial-position '-2520,40'
 cp "$repo/settings/settings.json" "$first/settings/settings.json"
 printf '{}\n' >"$last/settings/settings.json"
 check 1 'settings differ' 'drift in selected build is visible'

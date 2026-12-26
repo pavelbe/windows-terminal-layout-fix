@@ -104,6 +104,11 @@ After copying the helper to a local Windows folder, for this candidate:
 For taskbar use, open this shortcut and pin that running window manually;
 an older pinned shortcut continues to select its old executable.
 
+The [two-monitor option](../docs/attn-completion-20261226.md#two-monitors)
+uses a separate EXE path per side and explicit shortcut icons. Pin the
+two desktop shortcuts themselves to keep their directional arrows. The
+executable resources and standard single-build shortcut stay unchanged.
+
 The 2026-10-27 LF candidate passed an embedded-resource comparison for all nine
 frames and a live `WM_GETICON` pixel comparison at 16px and 32px. The new blank
 window rendered successfully. These checks establish executable/window branding;

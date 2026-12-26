@@ -43,7 +43,7 @@ if [[ ! -d "$localappdata" ]]; then
     exit 2
 fi
 
-# Older builds may need an earlier reviewed snapshot. Keep the default strict.
+# Older builds and paired monitors need an explicit comparison. Keep the default strict.
 if (( $# == 0 )); then
     repo_sha="$(sha256sum "$repo_settings" 2>/dev/null | cut -d' ' -f1)"
 elif [[ $# == 2 && $1 == --settings-commit && $2 =~ ^[0-9a-f]{7,40}$ ]]; then
@@ -52,8 +52,16 @@ elif [[ $# == 2 && $1 == --settings-commit && $2 =~ ^[0-9a-f]{7,40}$ ]]; then
         exit 2
     fi
     info "reviewed settings commit: $2"
+elif [[ $# == 2 && $1 == --initial-position && $2 =~ ^-?[0-9]+,-?[0-9]+$ ]]; then
+    # Match the one inserted line in New-MonitorPair.ps1. Do not normalize
+    # the selected JSON or accept coordinates inferred from that file.
+    if ! repo_sha="$(sed "1a\\    \"initialPosition\": \"$2\"," "$repo_settings" | sha256sum | cut -d' ' -f1)"; then
+        fail "cannot read the paired settings baseline"
+        exit 2
+    fi
+    info "reviewed monitor position: $2"
 else
-    echo "Usage: $0 [--settings-commit SHA]" >&2
+    echo "Usage: $0 [--settings-commit SHA | --initial-position X,Y]" >&2
     exit 2
 fi
 if [[ -z "$repo_sha" ]]; then
