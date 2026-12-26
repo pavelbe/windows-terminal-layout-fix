@@ -1,0 +1,241 @@
+#Requires -Version 7.4
+# Exercise a verified portable candidate on an interactive Windows desktop.
+# Only this script's new process is sampled. No input, clipboard or saved screenshots.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$PackageDirectory,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$ReceiptSha256,
+    [switch]$Run
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $IsWindows) { throw 'Use an interactive Windows desktop.' }
+$base = [IO.Path]::GetFullPath($PackageDirectory)
+if ($base -notmatch '^[A-Za-z]:\\') { throw 'Use a local candidate.' }
+$receipt = Join-Path $base 'package-receipt.json'
+if ((Get-FileHash -LiteralPath $receipt).Hash -ine $ReceiptSha256) { throw 'Unexpected receipt.' }
+$items = (Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json).files
+$runtime = Join-Path $base 'terminal-1.25.3551.0'
+foreach ($name in '.portable', 'WindowsTerminal.exe', 'TerminalApp.dll', 'Microsoft.Terminal.Control.dll') {
+    if ($name -notin $items.path) { throw "Missing $name in package inventory." }
+}
+foreach ($item in $items) {
+    $relative = $item.path
+    if ($relative -notmatch '^[\w.{}-]+(\\[\w.{}-]+)*$' -or
+        $relative -match '(^|\\)(settings|\.+|[^\\]*\.)(\\|$)') { throw 'Unexpected runtime path.' }
+    if ((Get-FileHash -LiteralPath (Join-Path $runtime $relative)).Hash -ine $item.sha256) {
+        throw "Unexpected runtime bytes in $relative"
+    }
+}
+if (-not $Run) {
+    Write-Output "Verified $($items.Count) files. Use -Run to open a disposable window for about 25 seconds."
+    exit 0
+}
+
+# Render only the top strip to an in-memory bitmap. Use UI Automation to locate
+# the tabs and verify the PID again before selection or sampling.
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class TabProbe {
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int x, y, right, bottom; }
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr wnd, IntPtr dc, int flags);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect r);
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
+    public static Rect Bounds(IntPtr window, uint pid) {
+        if (GetWindowThreadProcessId(window, out uint actual) == 0 || actual != pid ||
+            !GetWindowRect(window, out Rect rect)) throw new Exception("Test window no longer owned");
+        return rect;
+    }
+}
+'@
+
+function Read-TabStrip {
+    $bounds = [TabProbe]::Bounds($handle, $child.Id)
+    $width = $bounds.right - $bounds.x
+    $height = [int]($tabs[0].Current.BoundingRectangle.Bottom - $bounds.y) + 1
+    if ($width -lt 200 -or $width -gt 8192 -or $height -lt 16 -or $height -gt 300) {
+        throw 'Unexpected tab strip geometry.'
+    }
+    $bitmap = [Drawing.Bitmap]::new($width, $height, [Drawing.Imaging.PixelFormat]::Format32bppRgb)
+    try {
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $dc = $graphics.GetHdc()
+            try {
+                if (![TabProbe]::PrintWindow($handle, $dc, 2)) { throw 'PrintWindow failed.' }
+            } finally { $graphics.ReleaseHdc($dc) }
+        } finally { $graphics.Dispose() }
+        foreach ($tab in $tabs) {
+            $r = $tab.Current.BoundingRectangle
+            $x = $r.X - $bounds.x
+            $y = $r.Y - $bounds.y
+            $color = $bitmap.GetPixel([int]($x + $r.Width * .71), [int]($y + $r.Height * .35))
+            # Compare the ring area on an unchanged, fully lit background.
+            $ink = 0
+            if ($color.R -eq 255 -and $color.G -eq 179 -and $color.B -eq 0) {
+                for ($i = 6; $i -lt 31; $i++) {
+                    for ($j = 6; $j -lt 26; $j++) {
+                        $ink += 255 - $bitmap.GetPixel([int]($x + $r.Height * $i / 32), [int]($y + $r.Height * $j / 32)).R
+                    }
+                }
+            }
+            [pscustomobject]@{ rgb = $color.ToArgb() -band 0xffffff; ink = $ink }
+        }
+    } finally { $bitmap.Dispose() }
+}
+
+function Assert-TabPhase($index, $begin, $end, $phase, $mode, $accent = 0xffb300) {
+    $samples = @($rows | Where-Object { $_.ms -ge $begin -and $_.ms -lt $end } | ForEach-Object { $_.strip[$index] })
+    if ($samples.Count -lt 5) { throw "Insufficient samples for tab $index during $phase" }
+    $edges = 0
+    $lit = 0
+    $previous = $null
+    foreach ($s in $samples) {
+        $bright = $s.rgb -eq $accent
+        if ($bright) { $lit++ }
+        if ($null -ne $previous -and $previous -ne $bright) { $edges++ }
+        $previous = $bright
+    }
+    $ink = @($samples.ink | Sort-Object -Unique)
+    $restored = @($samples | Where-Object { $_.rgb -eq $baseline[$index].rgb }).Count
+    $ok = switch ($mode) {
+        'blink' { $edges -ge 3 -and $lit -ge 3 -and $restored -ge 3 }
+        'steady' { $lit -eq $samples.Count -and $ink.Count -ge 3 }
+        'clear' { $restored -eq $samples.Count }
+    }
+    $summary = "tab $index $phase edges=$edges lit=$lit/$($samples.Count) base=$restored ringLevels=$($ink.Count)"
+    Write-Output $summary
+    if (!$ok) { throw "Expected $mode for $summary" }
+}
+
+$root = Join-Path ([IO.Path]::GetTempPath()) ('lf-tab-probe-' + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $root
+$child = $null
+$dpi = [TabProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
+try {
+    foreach ($item in $items) {
+        $path = Join-Path $root $item.path
+        $null = [IO.Directory]::CreateDirectory((Split-Path $path))
+        [IO.File]::Copy((Join-Path $runtime $item.path), $path, $false)
+        if ((Get-FileHash -LiteralPath $path).Hash -ine $item.sha256) { throw 'Copy mismatch.' }
+    }
+    $null = New-Item -ItemType Directory -Path (Join-Path $root 'settings')
+    $guid = '{' + [guid]::NewGuid().ToString() + '}'
+    @{
+        defaultProfile = $guid
+        firstWindowPreference = 'defaultProfile'
+        windowingBehavior = 'useNew'
+        theme = 'dark'
+        useAcrylicInTabRow = $false
+        disableAnimations = $true
+        profiles = @{ list = @(@{
+            name = 'LF isolated test'
+            guid = $guid
+            commandline = 'cmd.exe /d'
+            bellStyle = 'none'
+            closeOnExit = 'always'
+        }) }
+    } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$root\settings\settings.json"
+    # Synthetic equivalent of the watcher's quarter-ring protocol. The sender
+    # resumes the pulse early so the acceptance test needs no two-minute pause.
+    Set-Content -LiteralPath "$root\send.ps1" -Value @'
+param($Role)
+$ErrorActionPreference = 'Stop'
+$blue = '#3366CC'
+$amber = '#FFB300'
+$end = [string][char]27 + '\'
+function Send-Frame($color, $state, $value) {
+    [Console]::Write(("{0}]4;264;{1}{2}{0}]9;4;{3};{4}{2}" -f [char]27, $color, $end, $state, $value))
+}
+Send-Frame $blue 0 0
+[IO.File]::WriteAllText("$PSScriptRoot\$Role.ready", 'ready')
+$limit = [datetime]::UtcNow.AddSeconds(25)
+while (![IO.File]::Exists("$PSScriptRoot\start")) {
+    if ([datetime]::UtcNow -gt $limit -or [IO.File]::Exists("$PSScriptRoot\stop")) { exit 1 }
+    Start-Sleep -Milliseconds 50
+}
+$epoch = [long][IO.File]::ReadAllText("$PSScriptRoot\start")
+for ($i = 0; $i -le 40; $i++) {
+    $delay = $epoch + 600 * $i - [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds()
+    if ($delay -gt 0) { Start-Sleep -Milliseconds $delay }
+    if ([IO.File]::Exists("$PSScriptRoot\stop")) { break }
+    if ($Role -in 'Idle','Partner' -or $i -lt 2) { continue }
+    if ($i -ge 29 -and $i -lt 32 -or $i -ge 39) { Send-Frame $blue 0 0; continue }
+    if ($Role -eq 'Split' -and $i -ge 32) { Send-Frame $blue 2 50; continue }
+    $visit = if ($Role -eq 'Pinned') { 10 } elseif ($Role -eq 'Regular') { 12 } else { 20 }
+    $color = if ($i % 2 -eq 0 -or ($i -ge $visit -and $i -lt 20)) { $amber } else { $blue }
+    Send-Frame $color 4 ((1 + $i % 4) * 25)
+}
+'@
+    $exe = Join-Path $root 'WindowsTerminal.exe'
+    $roles = 'Pinned','Regular','Split','Partner','Idle'
+    $commands = foreach ($role in $roles) {
+        $verb = switch ($role) {
+            'Pinned' { 'new-tab --tabColor "#3366CC"' }
+            'Partner' { 'split-pane -V' }
+            default { 'new-tab' }
+        }
+        '{0} --title LF-{1} --suppressApplicationTitle "{2}\pwsh.exe" -NoLogo -NoProfile -NonInteractive -File "{3}\send.ps1" {1}' -f $verb, $role, $PSHOME, $root
+    }
+    $arguments = '-w new --size 110,12 ' + ($commands -join ' ; ')
+    $child = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList $arguments -PassThru
+    $limit = [datetime]::UtcNow.AddSeconds(20)
+    do {
+        Start-Sleep -Milliseconds 130
+        $child.Refresh()
+        if ($child.HasExited -or $child.Path -ine $exe) { throw 'Fixture unavailable.' }
+        if ([datetime]::UtcNow -gt $limit) { throw 'Timeout waiting for recipients.' }
+    } until ($child.MainWindowHandle -ne [IntPtr]::Zero -and
+             @($roles | Where-Object { !(Test-Path -LiteralPath "$root\$_.ready") }).Count -eq 0)
+    $handle = $child.MainWindowHandle
+    $null = [TabProbe]::Bounds($handle, $child.Id)
+    $form = [Windows.Automation.AutomationElement]::FromHandle($handle)
+    $query = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::TabItem)
+    $tabs = $form.FindAll([Windows.Automation.TreeScope]::Descendants, $query)
+    $pattern = [Windows.Automation.SelectionItemPattern]::Pattern
+    if ($tabs.Count -ne 4 -or !$tabs[3].GetCurrentPattern($pattern).Current.IsSelected) {
+        throw 'Expected four tabs with the last one selected.'
+    }
+    Start-Sleep -Milliseconds 400
+    $baseline = @(Read-TabStrip)
+    $epoch = [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds() + 300
+    [IO.File]::WriteAllText("$root\go", "$epoch")
+    [IO.File]::Move("$root\go", "$root\start")
+    $phase = 0
+    $rows = while ($true) {
+        $ms = [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds() - $epoch
+        if ($ms -gt 23000) { break }
+        if ($child.HasExited) { throw 'Unexpected early exit.' }
+        if ($phase -lt 3 -and $ms -ge (6000 + $phase * 1200)) {
+            $null = [TabProbe]::Bounds($handle, $child.Id)
+            $selection = $tabs[@(0, 1, 3)[$phase]].GetCurrentPattern($pattern)
+            $selection.Select()
+            Start-Sleep -Milliseconds 85
+            if (!$selection.Current.IsSelected) { throw 'Tab selection failed.' }
+            $phase++
+        }
+        [pscustomobject]@{ ms = $ms; strip = @(Read-TabStrip) }
+        Start-Sleep -Milliseconds 115
+    }
+    foreach ($index in 0,1,2) {
+        Assert-TabPhase $index 1600 5800 first blink
+        if ($index -lt 2) { Assert-TabPhase $index 8900 11900 visited steady }
+        Assert-TabPhase $index 13300 17200 reminder blink
+        Assert-TabPhase $index 17800 19100 cleared clear
+        if ($index -eq 2) { Assert-TabPhase $index 19600 22900 error blink 0xff3b30 }
+        else { Assert-TabPhase $index 19600 22900 new blink }
+    }
+    Assert-TabPhase 3 1600 5800 idle clear
+    Assert-TabPhase 3 8900 22900 idle clear
+} finally {
+    $null = [TabProbe]::SetThreadDpiAwarenessContext($dpi)
+    [IO.File]::WriteAllText("$root\stop", 'stop')
+    if ($child -and !$child.WaitForExit(9000)) { throw "Window still running. Preserved $root" }
+    Remove-Item -LiteralPath $root -Recurse -Force
+}
+Write-Output 'PASS Windows tab attention, ring animation, reminders and reset'

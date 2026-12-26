@@ -87,21 +87,26 @@ struct Pane {
     int reads = 0;
     uint64_t progress = 0;
     std::optional<til::color> color;
+    std::optional<til::color> starting;
+    bool terminal = true;
     struct Content {
         Pane* p;
         uint64_t TaskbarState() const { return ++p->reads, p->state; }
         uint64_t TaskbarProgress() const { return p->progress; }
-        auto TabColor() const {
-            struct ColorRef {
-                std::optional<til::color> val;
-                explicit operator bool() const { return val.has_value(); }
-                til::color Value() const { return val.value(); }
-            };
-            return ColorRef{p->color};
+        struct ColorRef {
+            std::optional<til::color> val;
+            explicit operator bool() const { return val.has_value(); }
+            til::color Value() const { return val.value(); }
+        };
+        ColorRef TabColor() const { return {p->starting ? p->starting : p->color}; }
+        struct OptionalColor { bool HasValue; til::color Color; };
+        OptionalColor ApplicationTabColor() const {
+            return {p->color.has_value(), p->color.value_or(til::color{})};
         }
-        explicit operator bool() const { return true; }
+        explicit operator bool() const { return p != nullptr; }
     };
     Content GetContent() { return {this}; }
+    Content GetTerminalControl() { return {terminal ? this : nullptr}; }
     std::optional<uint32_t> Id() const { return id; }
     void UpdateVisuals() {}
 };
@@ -167,6 +172,18 @@ int main() {
     check(phase(50, std::nullopt), "red attention and default project color");
     for (auto v : {25, 50, 75, 100}) phase(v, blue);
     check(!phase(50, std::nullopt), "ordinary progress color change stays quiet");
+    pane.starting = blue;
+    for (auto v : {25, 50, 75, 100}) phase(v, amber);
+    check(phase(50, blue), "pinned --tabColor cannot mask an application reminder");
+    pane.starting = amber;
+    for (auto v : {25, 50, 75, 100}) phase(v, red);
+    check(phase(100, amber), "red reminder on an amber project");
+    for (auto v : {25, 50, 75, 100}) phase(v, red);
+    phase(49, red);
+    check(!phase(100, amber), "an unrelated progress value breaks the marker cycle");
+    pane.terminal = false;
+    for (auto v : {25, 50, 75, 100}) phase(v, red);
+    check(!phase(100, amber), "non-terminal content cannot send a VT reminder");
     bool contrast = true;
     for (int i = 0; i < 256; ++i) {
         const auto g = static_cast<uint8_t>(i);

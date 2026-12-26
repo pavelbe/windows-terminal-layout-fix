@@ -1,0 +1,86 @@
+diff --git a/src/cascadia/TerminalApp/Tab.cpp b/src/cascadia/TerminalApp/Tab.cpp
+--- a/src/cascadia/TerminalApp/Tab.cpp
++++ b/src/cascadia/TerminalApp/Tab.cpp
+@@ -195,10 +195,13 @@
+                         // Only the watcher resumes alternating the tab color after
+                         // a visit. One full steady cycle must precede its off phase.
+                         const auto progress = content.TaskbarProgress();
+-                        if (progress && progress <= 100 && progress % 25 == 0)
++                        const auto control = pane->GetTerminalControl();
++                        if (control && progress && progress <= 100 && progress % 25 == 0)
+                         {
+-                            const auto color = content.TabColor();
+-                            const auto marker = color ? _signalMarker(til::color{ color.Value() }) : 0u;
++                            // --tabColor takes precedence for display. Only the
++                            // application's OSC color can carry a reminder.
++                            const auto color = control.ApplicationTabColor();
++                            const auto marker = color.HasValue ? _signalMarker(til::color{ color.Color }) : 0u;
+                             auto& frames = _steadyFrames[id];
+                             const auto complete = frames == 0x0F || frames == 0xF0;
+                             if (complete && marker != frames && progress % 50 == 0)
+diff --git a/src/cascadia/TerminalControl/ControlCore.cpp b/src/cascadia/TerminalControl/ControlCore.cpp
+--- a/src/cascadia/TerminalControl/ControlCore.cpp
++++ b/src/cascadia/TerminalControl/ControlCore.cpp
+@@ -1568,6 +1568,13 @@
+                                        nullptr;
+     }
+ 
++    Core::OptionalColor ControlCore::ApplicationTabColor() noexcept
++    {
++        const auto lock = _terminal->LockForReading();
++        const auto color = _terminal->GetRenderSettings().GetColorAlias(ColorAlias::FrameBackground);
++        return color == INVALID_COLOR ? Core::OptionalColor{} : OptionalFromColor(til::color{ color });
++    }
++
+     til::color ControlCore::ForegroundColor() const
+     {
+         const auto lock = _terminal->LockForReading();
+diff --git a/src/cascadia/TerminalControl/ControlCore.h b/src/cascadia/TerminalControl/ControlCore.h
+--- a/src/cascadia/TerminalControl/ControlCore.h
++++ b/src/cascadia/TerminalControl/ControlCore.h
+@@ -166,6 +166,7 @@
+ 
+         hstring Title();
+         Windows::Foundation::IReference<winrt::Windows::UI::Color> TabColor() noexcept;
++        Core::OptionalColor ApplicationTabColor() noexcept;
+         hstring WorkingDirectory() const;
+ 
+         TerminalConnection::ConnectionState ConnectionState() const;
+diff --git a/src/cascadia/TerminalControl/TermControl.cpp b/src/cascadia/TerminalControl/TermControl.cpp
+--- a/src/cascadia/TerminalControl/TermControl.cpp
++++ b/src/cascadia/TerminalControl/TermControl.cpp
+@@ -3380,6 +3380,11 @@
+         // color with VT sequences like they're currently allowed to with the
+         // title.
+         return _core.TabColor();
++    }
++
++    Core::OptionalColor TermControl::ApplicationTabColor() noexcept
++    {
++        return winrt::get_self<ControlCore>(_core)->ApplicationTabColor();
+     }
+ 
+     // Method Description:
+diff --git a/src/cascadia/TerminalControl/TermControl.h b/src/cascadia/TerminalControl/TermControl.h
+--- a/src/cascadia/TerminalControl/TermControl.h
++++ b/src/cascadia/TerminalControl/TermControl.h
+@@ -91,6 +91,7 @@
+ 
+         hstring Title();
+         Windows::Foundation::IReference<winrt::Windows::UI::Color> TabColor() noexcept;
++        Core::OptionalColor ApplicationTabColor() noexcept;
+         hstring WorkingDirectory() const;
+ 
+         TerminalConnection::ConnectionState ConnectionState() const;
+diff --git a/src/cascadia/TerminalControl/TermControl.idl b/src/cascadia/TerminalControl/TermControl.idl
+--- a/src/cascadia/TerminalControl/TermControl.idl
++++ b/src/cascadia/TerminalControl/TermControl.idl
+@@ -167,5 +167,8 @@
+         void ClearQuickFix();
+ 
+         void Detach();
++
++        // Frame palette entry before any starting tab color takes precedence.
++        Microsoft.Terminal.Core.OptionalColor ApplicationTabColor { get; };
+     }
+ }
