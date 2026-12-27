@@ -1,0 +1,77 @@
+diff --git a/src/cascadia/TerminalApp/App.xaml b/src/cascadia/TerminalApp/App.xaml
+--- a/src/cascadia/TerminalApp/App.xaml
++++ b/src/cascadia/TerminalApp/App.xaml
+@@ -80,11 +80,11 @@
+                                 Grid.Column="1"
+                                 IsHitTestVisible="False"
+                                 BorderBrush="{ThemeResource LFSelectedTabOuterBrush}"
+-                                BorderThickness="2,2,2,0"
++                                BorderThickness="{ThemeResource LFSelectedTabOuterThickness}"
+                                 CornerRadius="8,8,0,0">
+                             <Border BorderBrush="{ThemeResource LFSelectedTabInnerBrush}"
+                                     BorderThickness="1,1,1,0"
+-                                    CornerRadius="6,6,0,0" />
++                                    CornerRadius="{ThemeResource LFSelectedTabInnerRadius}" />
+                         </Border>
+                     </DataTemplate>
+ 
+@@ -206,8 +206,10 @@
+                     <ResourceDictionary.ThemeDictionaries>
+                         <ResourceDictionary x:Key="Dark">
+                             <!--  Define resources for Dark mode here  -->
+-                            <SolidColorBrush x:Key="LFSelectedTabOuterBrush" Color="#FFFFFF" />
+-                            <SolidColorBrush x:Key="LFSelectedTabInnerBrush" Color="#0B0D12" />
++                            <Thickness x:Key="LFSelectedTabOuterThickness">1,1,1,0</Thickness>
++                            <CornerRadius x:Key="LFSelectedTabInnerRadius">7,7,0,0</CornerRadius>
++                            <SolidColorBrush x:Key="LFSelectedTabOuterBrush" Color="#99FFFFFF" />
++                            <SolidColorBrush x:Key="LFSelectedTabInnerBrush" Color="#990B0D12" />
+ 
+                             <!--
+                                 Originally, we were using the raw value of
+@@ -240,8 +242,10 @@
+ 
+                         <ResourceDictionary x:Key="Light">
+                             <!--  Define resources for Light mode here  -->
+-                            <SolidColorBrush x:Key="LFSelectedTabOuterBrush" Color="#FFFFFF" />
+-                            <SolidColorBrush x:Key="LFSelectedTabInnerBrush" Color="#0B0D12" />
++                            <Thickness x:Key="LFSelectedTabOuterThickness">1,1,1,0</Thickness>
++                            <CornerRadius x:Key="LFSelectedTabInnerRadius">7,7,0,0</CornerRadius>
++                            <SolidColorBrush x:Key="LFSelectedTabOuterBrush" Color="#99FFFFFF" />
++                            <SolidColorBrush x:Key="LFSelectedTabInnerBrush" Color="#990B0D12" />
+ 
+                             <!--
+                                 GH #12398 has more history on this value, as well as GH #12400
+@@ -261,6 +265,8 @@
+ 
+                         <ResourceDictionary x:Key="HighContrast">
+                             <!--  Define resources for HighContrast mode here  -->
++                            <Thickness x:Key="LFSelectedTabOuterThickness">2,2,2,0</Thickness>
++                            <CornerRadius x:Key="LFSelectedTabInnerRadius">6,6,0,0</CornerRadius>
+                             <SolidColorBrush x:Key="LFSelectedTabOuterBrush" Color="{StaticResource SystemColorWindowTextColor}" />
+                             <SolidColorBrush x:Key="LFSelectedTabInnerBrush" Color="{StaticResource SystemColorWindowColor}" />
+ 
+diff --git a/src/cascadia/WindowsTerminal/WindowEmperor.cpp b/src/cascadia/WindowsTerminal/WindowEmperor.cpp
+--- a/src/cascadia/WindowsTerminal/WindowEmperor.cpp
++++ b/src/cascadia/WindowsTerminal/WindowEmperor.cpp
+@@ -1029,7 +1029,7 @@
+     }
+     // END Waiting order
+ 
+-    static constexpr wchar_t marker[] = L"Terminal.LF.Waiting.13";
++    static constexpr wchar_t marker[] = L"Terminal.LF.Waiting.14";
+     static constexpr UINT_PTR probeTimer = 0x4c46;
+     static constexpr UINT_PTR retryTimer = 0x4c47;
+ 
+@@ -1066,9 +1066,9 @@
+     const auto& binding = til::at(_bindings, index);
+     const auto exe = wil::QueryFullProcessImageNameW<std::wstring>();
+     constexpr std::wstring_view suffixes[]{
+-        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn13\terminal-1.25.3551.0\WindowsTerminal.exe)",
+-        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn13-dual\Left\WindowsTerminal.exe)",
+-        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn13-dual\Right\WindowsTerminal.exe)"
++        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn14\terminal-1.25.3551.0\WindowsTerminal.exe)",
++        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn14-dual\Left\WindowsTerminal.exe)",
++        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn14-dual\Right\WindowsTerminal.exe)"
+     };
+     for (size_t i = 0; i < std::size(suffixes); ++i)
+     {
