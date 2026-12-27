@@ -10,6 +10,7 @@ param(
     [switch]$ProjectTitles,
     [switch]$Completion,
     [switch]$Outline,
+    [switch]$Maximized,
     [ValidateSet('dark','light')][string]$Palette,
     [switch]$Edge,
     [switch]$Jump,
@@ -18,6 +19,9 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($Maximized -and (!$Outline -or (!$Palette -and !($Edge -and $Active)))) {
+    throw 'Use -Maximized with -Outline and either -Palette dark/light or -Edge -Active.'
+}
 if ($ProjectTitles -and ($Completion -or $Outline -or $Palette -or $Edge -or $Jump -or $Active)) {
     throw 'Use -ProjectTitles in a separate run.'
 }
@@ -45,7 +49,7 @@ foreach ($item in $items) {
     }
 }
 $version = (Get-Item -LiteralPath (Join-Path $runtime 'WindowsTerminal.exe')).VersionInfo.ProductVersion
-$softOutline = $version -match '^1\.25\.3551\.0-local-layoutfix-attn(14|15)$'
+$softOutline = $version -match '^1\.25\.3551\.0-local-layoutfix-attn(14|15|16)$'
 if (-not $Run) {
     Write-Output "Verified $($items.Count) files. Use -Run to open a disposable window."
     exit 0
@@ -79,6 +83,15 @@ public static class TabProbe {
     }
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int x, y, right, bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct MonitorInfo { public int size; public Rect monitor, work; public int flags; }
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr handle, ref MonitorInfo info);
+    public static int WorkTop(IntPtr handle) {
+        var info = new MonitorInfo { size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(MonitorFromWindow(handle, 2), ref info)) throw new Exception("No test monitor");
+        return info.work.y;
+    }
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr wnd, IntPtr dc, int flags);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect r);
@@ -157,8 +170,10 @@ function Test-DoubleEdge($bitmap, [int]$x, [int]$y, [int]$dx, [int]$dy, [int]$de
     return $false
 }
 
-function Read-TabStrip([int]$expectedSelection = -1) {
+function Read-TabStrip([int]$expectedSelection = -1, [bool]$zoomed = $Maximized.IsPresent) {
     $bounds = [TabProbe]::Bounds($handle, $child.Id)
+    if ($Maximized -and [TabProbe]::IsZoomed($handle) -ne $zoomed) { throw 'Unexpected window state.' }
+    if ($zoomed) { $workTop = [TabProbe]::WorkTop($handle) }
     $width = $bounds.right - $bounds.x
     $height = [int]($tabs[0].Current.BoundingRectangle.Bottom - $bounds.y) + 1
     if ($width -lt 200 -or $width -gt 8192 -or $height -lt 16 -or $height -gt 300) {
@@ -193,7 +208,15 @@ function Read-TabStrip([int]$expectedSelection = -1) {
                 $depth = [Math]::Ceiling($r.Height / 3)
                 $cx = [int]($x + $r.Width / 2)
                 $cy = [int]($y + $r.Height / 2)
-                $top = Test-DoubleEdge $bitmap $cx $y 0 1 $depth
+                # The native header can start above the work area. Never count
+                # an off-screen stroke as visible, even if PrintWindow drew it.
+                $topY = $y
+                if ($zoomed) {
+                    $topY += 2
+                    $gap = $topY + $bounds.y - $workTop
+                    if ($gap -lt 1) { throw "No visible gap above tab $index." }
+                }
+                $top = Test-DoubleEdge $bitmap $cx $topY 0 1 $depth
                 $left = Test-DoubleEdge $bitmap $x $cy 1 0 $depth
                 $right = Test-DoubleEdge $bitmap ($x + $r.Width - 1) $cy -1 0 $depth
                 $bottom = Test-DoubleEdge $bitmap $cx ($y + $r.Height - 1) 0 -1 $depth
@@ -362,6 +385,7 @@ try {
         $settings.keybindings = @(@{id='User.SetLabel';keys='f7'},@{id='User.ClearLabel';keys='f8'})
     }
     if ($Palette) { $settings.themes[0].window.applicationTheme = $Palette }
+    if ($Maximized) { $settings.launchMode = 'maximized' }
     if ($Jump) {
         $settings.actions = @(@{ id='User.ShowWaitingPane'; command=@{
             action='globalSummon'; desktop='any'; monitor='any'; toggleVisibility=$false; waitingPane=$true
@@ -518,7 +542,8 @@ for ($i = 0; $i -le 40; $i++) {
     }
     $target = if ($Completion) { 'LF-Completion' } else { 'new' }
     if ($ProjectTitles) { $target = 'LF-' + [guid]::NewGuid().ToString('N') }
-    $arguments = "-w $target --size 110,12 " + ($commands -join ' ; ')
+    $size = if ($Maximized) { '--maximized' } else { '--size 110,12' }
+    $arguments = "-w $target $size " + ($commands -join ' ; ')
     $child = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList $arguments -PassThru
     $limit = [datetime]::UtcNow.AddSeconds(20)
     do {
@@ -572,6 +597,11 @@ for ($i = 0; $i -le 40; $i++) {
         return
     }
     if ($Palette) {
+        if ($Maximized) {
+            # Check the initial selection before any tab change can repair it.
+            $null = @(Read-TabStrip 3)
+            Write-Output "PASS $Palette started maximized"
+        }
         # Move off the initial tab first. Selecting it twice can superimpose
         # the keyboard focus rectangle over the outline under test.
         foreach ($index in 0..3) {
@@ -586,6 +616,16 @@ for ($i = 0; $i -le 40; $i++) {
                 throw ('Expected #{0} fill, got #{1:X6}' -f $expected,$strip[$index].rgb)
             }
             Write-Output "PASS $Palette selected outline on #$expected"
+        }
+        if ($Maximized) {
+            $window = $form.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
+            foreach ($state in 'Normal','Maximized','Normal') {
+                $null = [TabProbe]::Bounds($handle, $child.Id)
+                $window.SetWindowVisualState([Windows.Automation.WindowVisualState]$state)
+                Start-Sleep -Milliseconds 500
+                $null = @(Read-TabStrip 3 ($state -eq 'Maximized'))
+                Write-Output "PASS $Palette switched to $state with the same tab selected"
+            }
         }
         return
     }

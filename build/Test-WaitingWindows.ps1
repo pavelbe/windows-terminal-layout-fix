@@ -30,7 +30,7 @@ foreach ($item in $items) {
     }
 }
 $version = (Get-Item -LiteralPath (Join-Path $runtime 'WindowsTerminal.exe')).VersionInfo.ProductVersion
-if ($version -notmatch '^1\.25\.3551\.0-local-layoutfix-attn(13|14|15)$') {
+if ($version -notmatch '^1\.25\.3551\.0-local-layoutfix-attn(13|14|15|16)$') {
     throw "No waiting group fixture for $version."
 }
 $generation = $Matches[1]
