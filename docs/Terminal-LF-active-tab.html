@@ -26,7 +26,7 @@ p{margin:0;color:var(--sub)}
 .controls{margin:22px 0 0;padding:16px 0;gap:16px 32px;border-block:1px solid var(--line);font-size:14px;flex-wrap:wrap}
 label,.nav,.density{gap:10px}
 .density,.swatches,.step{flex-wrap:wrap}
-.group,.step{display:flex;background:#24272b;border:1px solid #393e43;border-radius:8px;padding:3px;gap:2px}
+.group,.step{display:flex;flex-wrap:wrap;background:#24272b;border:1px solid #393e43;border-radius:8px;padding:3px;gap:2px}
 .group button,.step button{font-size:14px;font-weight:500;min-height:29px;min-width:36px;border-radius:5px;padding:3px 11px}
 .group button:hover{background:#353a40}
 .group button[aria-pressed=true]{background:#c9f8ed;color:#0c312b}
@@ -53,6 +53,15 @@ output{font-size:14px;color:#cad2d8;overflow-wrap:anywhere}
 h2{font-size:15px;font-weight:600;margin:0}
 .index{color:var(--mint);font-size:14px;font-weight:650;width:1em}
 #base .index{color:var(--sub)}
+body:not(.all) :is(#base,#edge,#bar){display:none}
+body:not(.all) #rows{gap:26px;margin-block:16px 24px}
+body:not(.all) .canvas{height:clamp(24px,5vh,52px)}
+#soft h2,#alphaValue{color:var(--mint)}
+#alphaValue{min-width:4ch;font-variant-numeric:tabular-nums}
+.tune{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 24px;margin-top:18px}
+.tune label{font-size:14px}
+.tune input[type=range]{width:clamp(108px,18vw,220px);height:24px}
+.tune label:first-child{flex-wrap:wrap}
 .note{color:var(--sub);font-size:13px}
 .strip{background:#2e2e2e;border-radius:9px 9px 0 0;padding:9px 7px 0;box-shadow:0 1px 0 #343638;overflow:hidden}
 .tabs{display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));gap:2px}
@@ -72,6 +81,9 @@ body.pulse .tab:is(.call,.error):not([aria-pressed=true]){background:var(--dim);
 #edge .tab[aria-pressed=true]::after{border:solid var(--stroke);border-width:3px 2px 0}
 #duo .tab[aria-pressed=true]::before{border:solid #0b0d12;border-width:3px 3px 0}
 #duo .tab[aria-pressed=true]::after{border:solid #fff;border-width:2px 2px 0}
+/* Draw the two strokes on separate pixels so both blend with the tab. */
+#soft .tab[aria-pressed=true]::before{inset:1px 1px 0;border:solid #0b0d1299;border-width:1px 1px 0;border-radius:7px 7px 0 0}
+#soft .tab[aria-pressed=true]::after{border:solid rgb(255 255 255 / var(--alpha,60%));border-width:1px 1px 0}
 #bar .tab[aria-pressed=true]::after{height:3px;background:var(--stroke);inset:0 8px auto;border-radius:0 0 2px 2px}
 body[data-narrow] .tab{padding-inline:7px;gap:5px}
 body[data-narrow] .tab .x{display:none}
@@ -106,15 +118,19 @@ footer strong{color:var(--mint);font-weight:600}
 <div class="brand"><svg aria-hidden="true" viewBox="0 0 26 26"><rect width="26" height="26" rx="6" fill="#78e1ca"/><path fill="none" stroke="#142925" stroke-width="2.3" stroke-linejoin="round" d="m6 7 6 6-6 6m7-1h7"/></svg><b>Terminal LF</b><span class="sep"></span>Макет</div>
 <button id="reset"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2.4 7A5.7 5.7 0 1 1 4 12M2.4 2.5V7h4.5"/></svg>Сбросить</button>
 </header>
-<h1>Активная вкладка</h1>
-<p>Нажмите вкладку в любом ряду. Во всех четырёх рядах выбор изменится одновременно.</p>
+<h1>Рамка активной вкладки</h1>
+<p>Выберите вкладку или цвет. Сравните белый кант в Attn13 с тонким полупрозрачным на том же фоне.</p>
+<div class="tune">
+<label for="alpha">Непрозрачность тонкого канта <input id="alpha" type="range" min="30" max="100" step="5" value="60"><output id="alphaValue" for="alpha">60%</output></label>
+<label><input id="showAll" type="checkbox">Все варианты</label>
+</div>
 <div class="controls">
 <div class="density">Вкладки<div class="group" role="group" aria-label="Ширина вкладок">
-<button data-size="164" aria-pressed="true">Обычные</button><button data-size="106" aria-pressed="false">Узкие</button><button data-size="72" aria-pressed="false">Очень узкие</button>
+<button data-size="240" aria-pressed="true">Как на снимке</button><button data-size="164" aria-pressed="false">Обычные</button><button data-size="106" aria-pressed="false">Узкие</button><button data-size="72" aria-pressed="false">Очень узкие</button>
 </div></div>
 <div class="swatches" role="group" aria-label="Цвет выбранной вкладки"><span>Цвет</span><button id="auto" title="Использовать цвет выбранного проекта">Авто</button></div>
 <label><input id="same" type="checkbox">Похожие цвета</label>
-<label><input id="signals" type="checkbox" checked>Сигналы агентов</label>
+<label><input id="signals" type="checkbox">Сигналы агентов</label>
 <label><input id="blink" type="checkbox">Мигание</label>
 </div>
 <div class="toolbar">
@@ -131,11 +147,11 @@ footer strong{color:var(--mint);font-weight:600}
 <script>
 'use strict';
 const q=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s));
-const rows=[['base','·','Сейчас','Только яркость'],['edge','А','Контрастная рамка','Сверху 3 px, по бокам 2 px. Цвет зависит от фона.'],['duo','Б','Двойная рамка','Белый кант 2 px с тёмной внутренней линией 1 px.'],['bar','В','Верхняя полоска','Только сверху, 3 px. Без боковых линий.']];
-const palette=[['Синий со снимка','#31476a'],['Фиолетовый','#7847be'],['Бирюзовый','#078177'],['Жёлтый','#ffca45'],['Светлый','#e8f1fb'],['Графит','#25262a']];
-const projects=['Проведи аудит','Проверь сборку','API · авторизация','Фоновые задачи','Переводы','Настройка WSL','Исправь поиск','Каталог услуг','Документация','Тесты корзины','Новый дизайн','Проверь отчёт','Мониторинг','Миграции','Сборка Windows','База данных','Настройки','Проверка почты','Обнови меню','Мобильная версия','Релиз','Синхронизация','Логи','Очередь','Аналитика','Права доступа','История заказов','Список команд','Форма оплаты','Новая вкладка','Проверка файлов','Фильтры','Локальный запуск','Сеть','Горячие клавиши'];
-const colors=['#31476a','#486648','#624f9b','#ae4748','#906822','#337aac','#347e75','#834064','#495dac','#657634','#925237','#6c5287'];
-let selected=0,total=0,targetWidth=164,offset=0,tone=-1,timer;
+const rows=[['base','·','Без рамки','Только яркость'],['edge','А','Контрастная рамка','Сверху 3 px, по бокам 2 px. Цвет зависит от фона.'],['duo','Б','Attn13','Белая линия 2 px и тёмная 1 px.'],['soft','Б₂','Тонкая рамка','Две линии по 1 px. Обе пропускают цвет вкладки.'],['bar','В','Верхняя полоска','Только сверху, 3 px. Без боковых линий.']];
+const palette=[['Синий со снимка','#31476a'],['Фиолетовый','#7847be'],['Бирюзовый со снимка','#0d9488'],['Бирюзовый','#078177'],['Жёлтый','#ffca45'],['Светлый','#e8f1fb'],['Графит','#25262a']];
+const projects=['desk','Проведи аудит','Проверь сборку','API · авторизация','Фоновые задачи','Переводы','Настройка WSL','Исправь поиск','Каталог услуг','Документация','Тесты корзины','Новый дизайн','Проверь отчёт','Мониторинг','Миграции','Сборка Windows','База данных','Настройки','Проверка почты','Обнови меню','Мобильная версия','Релиз','Синхронизация','Логи','Очередь','Аналитика','Права доступа','История заказов','Список команд','Форма оплаты','Новая вкладка','Проверка файлов','Фильтры','Локальный запуск','Сеть','Горячие клавиши'];
+const colors=['#0d9488','#31476a','#486648','#624f9b','#ae4748','#906822','#337aac','#347e75','#834064','#495dac','#657634','#925237','#6c5287'];
+let selected=0,total=0,targetWidth=240,offset=0,tone=-1,timer;
 function node(type,cls,text){const el=document.createElement(type);el.className=cls;if(text!==undefined)el.textContent=text;return el}
 function symbol(id,cls){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),use=document.createElementNS(ns,'use');svg.setAttribute('class',cls);svg.setAttribute('aria-hidden','true');use.setAttribute('href','#'+id);svg.append(use);return svg}
 const strips=rows.map(([id,n,head,desc])=>{
@@ -186,7 +202,7 @@ function paint(){
  });
 }
 function layout(reset=false){
- const w=strips[0].clientWidth,n=Math.min(projects.length,Math.max(3,Math.round((w+2)/(targetWidth+2))));
+ const w=q("#duo .tabs").clientWidth,n=Math.min(projects.length,Math.max(3,Math.round((w+2)/(targetWidth+2))));
  const width=(w+2)/n-2;
  document.body.toggleAttribute('data-narrow',width<114);document.body.toggleAttribute('data-tiny',width<85);
  if(!reset&&n===total)return;
@@ -208,15 +224,29 @@ q('#signals').onchange=()=>{refreshPulse();paint()};
 q('#blink').onchange=refreshPulse;
 document.addEventListener('visibilitychange',refreshPulse);
 q('#prev').onclick=()=>select(selected-1);q('#next').onclick=()=>select(selected+1);
-q('#reset').onclick=()=>{tone=-1;targetWidth=164;q('#signals').checked=true;q('#same').checked=false;q('#blink').checked=false;refreshPulse();layout(true);q('#reset').focus({preventScroll:true})};
+function syncAlpha(){
+ const alpha=q('#alpha').value+'%';
+ q('#soft').style.setProperty('--alpha',alpha);
+ q('#alphaValue').value=alpha;
+ q('#alpha').setAttribute('aria-valuetext',alpha);
+}
+function showVariants(){document.body.classList.toggle('all',q('#showAll').checked)}
+q('#alpha').oninput=syncAlpha;
+q('#showAll').onchange=showVariants;
+q('#reset').onclick=()=>{
+ tone=-1;targetWidth=240;
+ for(const id of ['signals','same','blink','showAll'])q('#'+id).checked=false;
+ q('#alpha').value=q('#alpha').defaultValue;
+ showVariants();syncAlpha();refreshPulse();layout(true);q('#reset').focus({preventScroll:true})
+};
 document.addEventListener('keydown',e=>{
- if(e.altKey||e.ctrlKey||e.metaKey||!['ArrowRight','ArrowLeft','Home','End'].includes(e.key))return;
+ if(e.target.matches('input[type=range]')||e.altKey||e.ctrlKey||e.metaKey||!['ArrowRight','ArrowLeft','Home','End'].includes(e.key))return;
  const strip=e.target.closest('.tabs');
  e.preventDefault();
  select(e.key==='Home'?0:e.key==='End'?total-1:selected+(e.key==='ArrowRight'?1:-1));
  if(strip)strip.children[selected].focus({preventScroll:true})
 });
-layout(true);window.addEventListener('resize',()=>layout());
+showVariants();syncAlpha();refreshPulse();layout(true);window.addEventListener('resize',()=>layout());
 </script>
 </body>
 </html>
