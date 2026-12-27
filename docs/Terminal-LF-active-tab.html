@@ -56,12 +56,11 @@ h2{font-size:15px;font-weight:600;margin:0}
 body:not(.all) :is(#base,#edge,#bar){display:none}
 body:not(.all) #rows{gap:26px;margin-block:16px 24px}
 body:not(.all) .canvas{height:clamp(24px,5vh,52px)}
-#soft h2,#alphaValue{color:var(--mint)}
-#alphaValue{min-width:4ch;font-variant-numeric:tabular-nums}
+#dim h2,.tune output{color:var(--mint)}
+.tune output{min-width:4ch;font-variant-numeric:tabular-nums}
 .tune{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 24px;margin-top:18px}
-.tune label{font-size:14px}
+.tune label{font-size:14px;flex-wrap:wrap}
 .tune input[type=range]{width:clamp(108px,18vw,220px);height:24px}
-.tune label:first-child{flex-wrap:wrap}
 .note{color:var(--sub);font-size:13px}
 .strip{background:#2e2e2e;border-radius:9px 9px 0 0;padding:9px 7px 0;box-shadow:0 1px 0 #343638;overflow:hidden}
 .tabs{display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));gap:2px}
@@ -84,6 +83,16 @@ body.pulse .tab:is(.call,.error):not([aria-pressed=true]){background:var(--dim);
 /* Draw the two strokes on separate pixels so both blend with the tab. */
 #soft .tab[aria-pressed=true]::before{inset:1px 1px 0;border:solid #0b0d1299;border-width:1px 1px 0;border-radius:7px 7px 0 0}
 #soft .tab[aria-pressed=true]::after{border:solid rgb(255 255 255 / var(--alpha,60%));border-width:1px 1px 0}
+#dim .tab[aria-pressed=true]{overflow:visible;z-index:1}
+#dim .tab[aria-pressed=true]::after{bottom:4px;border:solid #0b0d1299;border-width:1px 1px 0}
+/* The selected WinUI header flares out by four pixels on each side. */
+#dim .tab[aria-pressed=true]::before{
+ inset:auto -4px 0;height:4px;border-radius:0;
+ --rim:color-mix(in srgb,#0b0d12 60%,var(--color));
+ --turn:transparent 3.6px,var(--rim) 4.2px 4.8px,var(--color) 5.3px;
+ background:radial-gradient(circle at 0 0,var(--turn)) left / 5px 4px no-repeat,
+            radial-gradient(circle at 100% 0,var(--turn)) right / 5px 4px no-repeat;
+}
 #bar .tab[aria-pressed=true]::after{height:3px;background:var(--stroke);inset:0 8px auto;border-radius:0 0 2px 2px}
 body[data-narrow] .tab{padding-inline:7px;gap:5px}
 body[data-narrow] .tab .x{display:none}
@@ -119,9 +128,10 @@ footer strong{color:var(--mint);font-weight:600}
 <button id="reset"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2.4 7A5.7 5.7 0 1 1 4 12M2.4 2.5V7h4.5"/></svg>Сбросить</button>
 </header>
 <h1>Рамка активной вкладки</h1>
-<p>Выберите вкладку или цвет. Сравните белый кант в Attn13 с тонким полупрозрачным на том же фоне.</p>
+<p>Выберите вкладку или цвет. В Attn18 тёмная линия повторяет изгиб вкладки, а соседние вкладки стали темнее на 20%.</p>
 <div class="tune">
-<label for="alpha">Непрозрачность тонкого канта <input id="alpha" type="range" min="30" max="100" step="5" value="60"><output id="alphaValue" for="alpha">60%</output></label>
+<label for="alpha">Белый кант Б₂ <input id="alpha" type="range" min="30" max="100" step="5" value="60"><output id="alphaValue" for="alpha">60%</output></label>
+<label for="shade">Затемнение соседних вкладок в Attn18 <input id="shade" type="range" min="0" max="40" step="1" value="20"><output id="shadeValue" for="shade">20%</output></label>
 <label><input id="showAll" type="checkbox">Все варианты</label>
 </div>
 <div class="controls">
@@ -147,7 +157,14 @@ footer strong{color:var(--mint);font-weight:600}
 <script>
 'use strict';
 const q=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s));
-const rows=[['base','·','Без рамки','Только яркость'],['edge','А','Контрастная рамка','Сверху 3 px, по бокам 2 px. Цвет зависит от фона.'],['duo','Б','Attn13','Белая линия 2 px и тёмная 1 px.'],['soft','Б₂','Тонкая рамка','Две линии по 1 px. Обе пропускают цвет вкладки.'],['bar','В','Верхняя полоска','Только сверху, 3 px. Без боковых линий.']];
+const rows=[
+ ['base','·','Без рамки','Только яркость'],
+ ['edge','А','Контрастная рамка','Сверху 3 px, по бокам 2 px. Цвет зависит от фона.'],
+ ['duo','Б','Attn13','Белая линия 2 px и тёмная 1 px.'],
+ ['soft','Б₂','Attn14–16','Две линии по 1 px. Обе пропускают цвет вкладки.'],
+ ['dim','Б₃','Attn18','Тёмная линия 1 px с закруглениями внизу. Цвет выбранной вкладки сохраняется.'],
+ ['bar','В','Верхняя полоска','Только сверху, 3 px. Без боковых линий.']
+];
 const palette=[['Синий со снимка','#31476a'],['Фиолетовый','#7847be'],['Бирюзовый со снимка','#0d9488'],['Бирюзовый','#078177'],['Жёлтый','#ffca45'],['Светлый','#e8f1fb'],['Графит','#25262a']];
 const projects=['desk','Проведи аудит','Проверь сборку','API · авторизация','Фоновые задачи','Переводы','Настройка WSL','Исправь поиск','Каталог услуг','Документация','Тесты корзины','Новый дизайн','Проверь отчёт','Мониторинг','Миграции','Сборка Windows','База данных','Настройки','Проверка почты','Обнови меню','Мобильная версия','Релиз','Синхронизация','Логи','Очередь','Аналитика','Права доступа','История заказов','Список команд','Форма оплаты','Новая вкладка','Проверка файлов','Фильтры','Локальный запуск','Сеть','Горячие клавиши'];
 const colors=['#0d9488','#31476a','#486648','#624f9b','#ae4748','#906822','#337aac','#347e75','#834064','#495dac','#657634','#925237','#6c5287'];
@@ -179,6 +196,9 @@ function refreshPulse(){
  if(q('#blink').checked&&!document.hidden)timer=setInterval(()=>document.body.classList.toggle('pulse'),600)
 }
 function paint(){
+ const shade=q('#shade').valueAsNumber;
+ q('#shadeValue').value=shade+'%';
+ q('#shade').setAttribute('aria-valuetext',shade+'%');
  all('[data-size]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.size===targetWidth));
  swatches.forEach((s,i)=>s.setAttribute('aria-pressed',tone===i));
  q('#auto').setAttribute('aria-pressed',tone===-1);
@@ -190,7 +210,9 @@ function paint(){
    const code=i-offset,call=signals&&code===(total<5?-1:2),error=signals&&total>9&&code===-4,done=signals&&code===(total<5?1:-2);
    const color=active||q('#same').checked?selectedColor:colors[base%colors.length];
    const raw=channels(color),hover=mix(raw,.6),fore=ink(raw);
-   tab.style.setProperty('--color',color);tab.style.setProperty('--dim','rgb('+mix(raw,77/255).join(',')+')');
+   const inactive=mix(raw,77/255);
+   const fill=strip.closest('#dim')?inactive.map(c=>Math.round(c*(1-shade/100))):inactive;
+   tab.style.setProperty('--color',color);tab.style.setProperty('--dim','rgb('+fill.join(',')+')');
    tab.style.setProperty('--hover','rgb('+hover.join(',')+')');tab.style.setProperty('--hoverink',ink(hover));
    tab.style.setProperty('--fg',fore);tab.style.setProperty('--stroke',fore);
    tab.className='tab'+(call?' call':error?' error':'');
@@ -232,11 +254,13 @@ function syncAlpha(){
 }
 function showVariants(){document.body.classList.toggle('all',q('#showAll').checked)}
 q('#alpha').oninput=syncAlpha;
+q('#shade').oninput=paint;
 q('#showAll').onchange=showVariants;
 q('#reset').onclick=()=>{
  tone=-1;targetWidth=240;
  for(const id of ['signals','same','blink','showAll'])q('#'+id).checked=false;
  q('#alpha').value=q('#alpha').defaultValue;
+ q('#shade').value=q('#shade').defaultValue;
  showVariants();syncAlpha();refreshPulse();layout(true);q('#reset').focus({preventScroll:true})
 };
 document.addEventListener('keydown',e=>{

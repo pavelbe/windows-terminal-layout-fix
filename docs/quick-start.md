@@ -4,7 +4,7 @@ Five-minute recovery with a portable build: no installer, no administrator
 rights, no change to an existing Windows Terminal installation.
 
 This guide uses the published `layout-fix.3` archive. The maintainer's accepted
-daily `lf-menu3`, paste and [attention candidates](attn-maximized-20261227.md)
+daily `lf-menu3`, paste and [attention candidates](attn-dim-20261227.md)
 are separate local builds.
 See [current runtime status](../README.md)
 and [paste candidate evidence and acceptance](paste-candidate-20261103.md).

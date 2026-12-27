@@ -1,8 +1,9 @@
 # Updating Windows Terminal and porting our patches
 
-**2026-12-27.** The current recipe targets [lf-attn16](docs/attn-maximized-20261227.md)
+**2026-12-27.** The current recipe targets [lf-attn18](docs/attn-dim-20261227.md)
 on `v1.25.3551.0`. Use the numbered patches in `patches/v1.25.3551.0`
 in order, followed by the square icon. Earlier results for
+[lf-attn16](docs/attn-maximized-20261227.md),
 [lf-attn15](docs/attn-projects-20261227.md),
 [lf-attn14](docs/attn-soft-20261227.md),
 [lf-attn13](docs/attn-group-20261226.md),
@@ -93,8 +94,8 @@ Published `layout-fix.3` base: Stable `v1.25.2733.0`, commit
 It is a C++ source diff; **it cannot be applied to an EXE or MSIX**. Port and
 re-check it against the selected tag; a clean apply does not prove semantics.
 
-The current `lf-attn16` base is `v1.25.3551.0`, commit
-`b0ed9a1e1dbf715edf6f9188882cea3901037a51`. Use patches 01–31 on this tag.
+The current `lf-attn18` base is `v1.25.3551.0`, commit
+`b0ed9a1e1dbf715edf6f9188882cea3901037a51`. Use patches 01–33 on this tag.
 For `lf-attn15` stop at 30 and use the build recipe at `772c70e`.
 For `lf-attn14` stop at 29 and use the build recipe at `7286a06`.
 For `lf-attn13` stop at 28 and use the build recipe at `9e71003`.
@@ -322,6 +323,17 @@ Check the initial selection, tabs created while maximized and restore with
 the same tab selected. At 100% the native header can start one pixel above
 the monitor work area. Check visible rows even when PrintWindow also
 captures the hidden part of the window. Advance the waiting group to 16.
+Patch 32 moves the dark stroke to the outer edge and removes the white
+stroke in Light and Dark. Preserve HighContrast. Apply 20% black to the
+inactive brush after the theme override and before calculating contrast.
+Check every inactive fill against the row color on each selection. Include
+an ordinary tab and check the active color and agent indicators separately.
+Advance the three paths and waiting group to 17.
+Patch 33 follows the native 4-DIP flares at the lower corners. Recheck
+the selected geometry in the installed WinUI template before porting.
+At 100% sample the bend and tip on both sides and check the fill where
+the straight stroke used to end. Preserve the open bottom, the inset,
+HighContrast and input passthrough. Advance the waiting group to 18.
 Keep the verified EXE version and both Windows probes in sync on each port.
 
 ### Earlier candidates on 1.25.2733.0
@@ -365,7 +377,7 @@ The earlier diag2 run is the pre-right-button fallback.
 ### Current recipe and output
 
 `$VersioningLocalProductVersion` identifies the EXE and DLL as
-`1.25.3551.0-local-layoutfix-attn16`. The numeric package version is
+`1.25.3551.0-local-layoutfix-attn18`. The numeric package version is
 `1.25.3551.0`. Use a new destination and keep the existing builds intact.
 
 `-Run` performs the two restores, Release/x64 CascadiaPackage build, Terminal
@@ -405,8 +417,8 @@ earlier `build/Package-Rmb3Candidate-20261101.ps1` is the pre-menu fallback, and
 pre-right-button fallback. Rebind pins from the exact build before packaging a
 different run.
 
-For the [current candidate](docs/attn-maximized-20261227.md), use
-[Package-AttnCandidate16-20261227.ps1](build/Package-AttnCandidate16-20261227.ps1). Keep
+For the [current candidate](docs/attn-dim-20261227.md), use
+[Package-AttnCandidate18-20261227.ps1](build/Package-AttnCandidate18-20261227.ps1). Keep
 `PackagePreflight.ps1` and `Test-EmbeddedIcon.ps1` beside the pinned package
 script. Supply the reviewed square ICO through `-ExpectedIcon` if the original
 directory structure is unavailable. Select exact MSIX and XAML AppX inputs from the
@@ -418,7 +430,7 @@ Exercise an isolated copy using [Test-TabBlink.ps1](build/Test-TabBlink.ps1)
 with `-Outline -Edge` in all four modes. Run the separate `-Outline -Palette`
 checks in both themes. Repeat the two palette checks and the active-tab
 check with `-Maximized`. Run `-ProjectTitles` on its own.
-Follow the [Windows smoke procedure](docs/attn-maximized-20261227.md#windows-smoke)
+Follow the [Windows smoke procedure](docs/attn-dim-20261227.md#windows-smoke)
 for these and [Test-WaitingWindows.ps1](build/Test-WaitingWindows.ps1).
 Use a new package receipt hash for every candidate.
 See [shortcut guidance](assets/README.md).

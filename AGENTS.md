@@ -20,8 +20,8 @@ HCA owns `wt` and AI commands; read the
   daily candidate is `lf-menu3` with the three menu patches. Read README.md for
   the runtime and patch order. Source identity and original hashes in
   build/original-build-receipt.json are historical; do not overwrite them.
-- The build recipe pins `lf-attn16` on `v1.25.3551.0` with numbered patches
-  01–31 and the square icon. Read docs/attn-maximized-20261227.md for evidence
+- The build recipe pins `lf-attn18` on `v1.25.3551.0` with numbered patches
+  01–33 and the square icon. Read docs/attn-dim-20261227.md for evidence
   and pending manual acceptance. Keep earlier candidate records historical.
   Run build/Test-PatchChain.py against the pinned tag before rebuilding.
   For attention changes check both ordinary and `--tabColor` tabs, including
@@ -38,7 +38,7 @@ HCA owns `wt` and AI commands; read the
   the prepared native files. Run build/Test-SelectedOutline.py and
   build/Test-WaitingGroup.py too, then
   build/Test-WaitingWindows.ps1 against a pinned disposable trio. Keep
-  production paths and the group marker in sync when porting patches 28–31.
+  production paths and the group marker in sync when porting patches 28–33.
   Run build/Test-ProjectTabs.py against the prepared source and
   build/Test-TabBlink.ps1 -Run -ProjectTitles on the pinned candidate.
   Keep docs/Terminal-LF-project-tabs.html synthetic. Check the header,
@@ -60,8 +60,10 @@ HCA owns `wt` and AI commands; read the
   do not create a copy or commit merely to record another check.
 - Preserve profile GUIDs, command lines and native input bindings unless requested.
 - Reuse docs/Terminal-LF-active-tab.html for the offline active tab comparison.
-  Keep the four original rows including Б (`duo`, Attn13). The owner selected
-  Б₂ (`soft`, Attn14), two 1-DIP strokes at 60% opacity in Light and Dark.
+  Keep the original rows including Б (`duo`, Attn13) and Б₂ (`soft`, Attn14).
+  Attn18 (`dim`) uses a single dark outer stroke at 60% and dims inactive
+  fills by 20% in Light and Dark. Check selected and inactive colors together
+  and verify both 4-DIP outward curves at the bottom of the selected tab.
 - Do not close Terminal/WSL or restart agents to test restoration without permission.
 - Use literal path-scoped Git writes and keep unrelated work untouched.
 - Changes to source or dependencies need new build and manual acceptance evidence.

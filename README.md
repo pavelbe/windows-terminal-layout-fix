@@ -75,6 +75,11 @@ in a browser.
 tab outline visible when a window is maximized. The two thin strokes retain
 their colors and opacity. See the [Windows comparison](docs/attn-maximized-20261227.md#comparison)
 and the [Attn16 shortcuts](docs/attn-maximized-20261227.md#shortcuts).
+[lf-attn18](docs/attn-dim-20261227.md) traces the selected tab with one
+thin dark line that curves outward at the bottom. Inactive backgrounds
+are 20% darker. The selected color stays at full strength.
+[Compare the styles offline](docs/Terminal-LF-active-tab.html)
+or see the [Attn18 shortcuts](docs/attn-dim-20261227.md#shortcuts).
 Each generation searches only its own three paths. Elevated windows and
 unrelated copies are excluded. If an earlier build owns the key, use
 **Ctrl+Shift+J** within the new window until the old holder exits.
@@ -88,10 +93,11 @@ Opening a newer build leaves the old sessions running in their original
 window. See the [signal checks](docs/attn-active-20261226.md#diagnosis).
 
 **Active tab comparison.** Save [Terminal-LF-active-tab.html](docs/Terminal-LF-active-tab.html)
-and open it locally in a browser. Compare **Б** (Attn13) with **Б₂** (Attn14)
-on the same tab. The latter uses two 1-DIP strokes at 60% opacity.
-The slider adjusts the outer stroke in the preview only. Select **Все варианты**
-to see all five rows together. Try the arrow keys, narrow tabs and similar colors.
+and open it locally in a browser. Compare **Б** (Attn13), **Б₂** (Attn14–16)
+and **Б₃** (Attn18) on the same tab. Use the first slider for the white
+stroke in Б₂ and the second for inactive backgrounds in Б₃. Set it to 0%
+to compare just the outlines. Select **Все варианты** to see all six rows.
+Try the arrow keys, narrow tabs and similar colors.
 The demo runs offline and leaves Terminal unchanged.
 The [signal comparison](docs/Terminal-LF-attn12-signals.html) shows the
 second choice **Б** (amber edge) and other design experiments. The wait
@@ -576,7 +582,7 @@ then selected the older installation at the owner's request. The later
 | `Ctrl+Enter`, `Shift+Enter` | `User.AgentNewline`: send LF (`\n`) to the application |
 | `Alt+G` / `Alt+П` | `User.AgentCompact`: send `ESC+g` in both EN/RU layouts; Claude binds `/compact`, HCA handles it for interactive Codex |
 | `Alt+0` | `User.OpenExplorerHere` selects the Terminal folder profile by GUID. Direct folder opening by GUID needs patch 20. |
-| `Ctrl+Alt+J` | `User.ShowWaitingPane` opens a waiting pane from another app (patch 18), including the other installed instances of the same generation (patches 28–29) |
+| `Ctrl+Alt+J` | `User.ShowWaitingPane` opens a waiting pane from another app (patch 18), including the other installed instances of the same generation (patches 28–33) |
 | `Ctrl+Shift+F`, `Ctrl+Shift+P` | Standard search and command palette |
 
 `alt+g` matches Windows virtual key `G` in both layouts. The `sendInput` action
@@ -616,7 +622,7 @@ Save work and finish agents first. Panes/output restore; live programs do not.
 - Published `layout-fix.2` base: [v1.25.1912.0](https://github.com/microsoft/terminal/tree/v1.25.1912.0),
   `1cea42d433253d95c4487a3037db48197b5e72f4`.
 - Published `layout-fix.3` base: `v1.25.2733.0`, `dc8ae365847d41f62d1ebca93815bb00959bc12f`.
-- Current `lf-attn16` recipe uses `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
+- Current `lf-attn18` recipe uses `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
 - Original local patch commit: `a34eea7b524f7516c68014a14bb94e215520e0fc`.
 - [Full patch](patches/layout-fix.patch) changes three files: `TerminalPage.cpp`,
   `TerminalPage.h`, `TermControl.cpp`.
@@ -641,7 +647,8 @@ files now in the tree gained named Explorer targets on November 6.
 For attention builds use the newer base and numbered patches up to 19
 for `lf-attn5`, 20 for `lf-attn6`, 22 for `lf-attn8`, 23 for `lf-attn9`,
 24 for `lf-attn10`, 25 for `lf-attn11`, 27 for `lf-attn12`, 28 for `lf-attn13`,
-29 for `lf-attn14`, 30 for `lf-attn15` and 31 for `lf-attn16`.
+29 for `lf-attn14`, 30 for `lf-attn15`, 31 for `lf-attn16`, 32 for the intermediate
+`lf-attn17` build and 33 for `lf-attn18`.
 Include the reviewed square icon for branded
 builds. See [UPDATING.md](UPDATING.md) for the exact order and checks.
 
