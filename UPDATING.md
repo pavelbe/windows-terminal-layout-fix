@@ -1,8 +1,9 @@
 # Updating Windows Terminal and porting our patches
 
-**2026-12-26.** The current recipe targets [lf-attn13](docs/attn-group-20261226.md)
+**2026-12-27.** The current recipe targets [lf-attn14](docs/attn-soft-20261227.md)
 on `v1.25.3551.0`. Use the numbered patches in `patches/v1.25.3551.0`
 in order, followed by the square icon. Earlier results for
+[lf-attn13](docs/attn-group-20261226.md),
 [lf-attn12](docs/attn-edge-20261226.md),
 [lf-attn11](docs/attn-active-20261226.md),
 [lf-attn10](docs/attn-outline-20261226.md),
@@ -90,8 +91,9 @@ Published `layout-fix.3` base: Stable `v1.25.2733.0`, commit
 It is a C++ source diff; **it cannot be applied to an EXE or MSIX**. Port and
 re-check it against the selected tag; a clean apply does not prove semantics.
 
-The current `lf-attn13` base is `v1.25.3551.0`, commit
-`b0ed9a1e1dbf715edf6f9188882cea3901037a51`. Use patches 01–28 on this tag.
+The current `lf-attn14` base is `v1.25.3551.0`, commit
+`b0ed9a1e1dbf715edf6f9188882cea3901037a51`. Use patches 01–29 on this tag.
+For `lf-attn13` stop at 28 and use the build recipe at `9e71003`.
 For `lf-attn12` stop at 27 and use the build recipe at `7236a69`.
 For `lf-attn11` stop at 25 and use the build recipe at `da9038e`.
 For `lf-attn10` stop at 24 and use the build recipe at `4be775f`.
@@ -151,14 +153,15 @@ order. Copy `assets/terminal-lf-square.ico` to `res/terminal.ico` in the prepare
 checkout. Validate the entire series against a temporary Git index and the
 recipe's source hashes. The first test uses the tagged commit irrespective of
 working files. The next three compile selected logic from the prepared files
-with synthetic inputs using a C++20 compiler. The Windows build plan then verifies
-the actual checkout.
+with synthetic inputs using a C++20 compiler. The final test checks the XAML
+template in all three themes. The Windows build plan verifies the actual checkout.
 
 ```bash
 python3 -I build/Test-PatchChain.py "$wt_source"
 python3 -I build/Test-Attention.py "$wt_source"
 python3 -I build/Test-WaitingNavigation.py "$wt_source"
 python3 -I build/Test-WaitingGroup.py "$wt_source"
+python3 -I build/Test-SelectedOutline.py "$wt_source"
 ```
 
 Do not force incompatibility with `--reject`, whitespace ignoring or automatic
@@ -301,6 +304,11 @@ Patch 28 routes the waiting hotkey across the three installed portable paths.
 Keep the versioned directory names, marker and probe fixtures aligned. On a
 port, review the activation and shutdown paths and recheck all three roles,
 including lost replies and a changed binding. Keep IPC limited to navigation.
+Patch 29 changes the outline in Light and Dark. Compare with Б₂ at 60% in
+the [offline demo](docs/Terminal-LF-active-tab.html). Keep the original
+system brushes and thicker outer stroke for HighContrast. The same patch
+advances the three path suffixes and window property to generation 14.
+Keep the verified EXE version and both Windows probes in sync on each port.
 
 ### Earlier candidates on 1.25.2733.0
 
@@ -343,7 +351,7 @@ The earlier diag2 run is the pre-right-button fallback.
 ### Current recipe and output
 
 `$VersioningLocalProductVersion` identifies the EXE and DLL as
-`1.25.3551.0-local-layoutfix-attn13`. The numeric package version is
+`1.25.3551.0-local-layoutfix-attn14`. The numeric package version is
 `1.25.3551.0`. Use a new destination and keep the existing builds intact.
 
 `-Run` performs the two restores, Release/x64 CascadiaPackage build, Terminal
@@ -383,8 +391,8 @@ earlier `build/Package-Rmb3Candidate-20261101.ps1` is the pre-menu fallback, and
 pre-right-button fallback. Rebind pins from the exact build before packaging a
 different run.
 
-For the [current candidate](docs/attn-group-20261226.md), use
-[Package-AttnCandidate13-20261226.ps1](build/Package-AttnCandidate13-20261226.ps1). Keep
+For the [current candidate](docs/attn-soft-20261227.md), use
+[Package-AttnCandidate14-20261227.ps1](build/Package-AttnCandidate14-20261227.ps1). Keep
 `PackagePreflight.ps1` and `Test-EmbeddedIcon.ps1` beside the pinned package
 script. Supply the reviewed square ICO through `-ExpectedIcon` if the original
 directory structure is unavailable. Select exact MSIX and XAML AppX inputs from the
@@ -393,7 +401,8 @@ reserves a new directory, unpacks the verified MSIX, invokes the pinned
 upstream distribution helper with `-TerminalLayout`, verifies icon group 101
 and records the inventory. Only then add the reviewed settings separately.
 Exercise an isolated copy using [Test-TabBlink.ps1](build/Test-TabBlink.ps1)
-with `-Outline -Edge` in all four modes. Follow the [Windows smoke procedure](docs/attn-group-20261226.md#windows-smoke)
+with `-Outline -Edge` in all four modes. Run the separate `-Outline -Palette`
+checks in both themes. Follow the [Windows smoke procedure](docs/attn-soft-20261227.md#windows-smoke)
 for these and [Test-WaitingWindows.ps1](build/Test-WaitingWindows.ps1).
 Use a new package receipt hash for every candidate.
 See [shortcut guidance](assets/README.md).

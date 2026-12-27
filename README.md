@@ -36,7 +36,7 @@ including an `Ubuntu` profile; review paths, profiles and keybindings for your
 machine. HCA commands in the later maintenance notes are optional local tooling,
 not a prerequisite for running the portable EXE.
 
-**Runtime and recovery (2026-12-26).** The daily baseline is `lf-menu3`
+**Runtime and recovery (2026-12-27).** The daily baseline is `lf-menu3`
 ([menu record](docs/menu-candidate-20261106.md)). HCA uses the current portable
 build inside Terminal. Outside Terminal the `layout-fix` channel uses the
 last usable build recorded by `wt`, with `lf-menu3` as the last resort.
@@ -64,12 +64,14 @@ an amber **?** or a red **!** at the left edge. The edge pulses in sync
 across a window. It stays lit while you read a single prompt at the bottom.
 Ctrl+Shift+J scrolls to the bottom even if only the current pane is waiting.
 [lf-attn13](docs/attn-group-20261226.md) shares **Ctrl+Alt+J** across the
-main, left and right portable instances. Use the [installed paths and
-shortcuts](docs/attn-group-20261226.md#two-monitors). Elevated windows
-and unrelated copies are excluded. In earlier builds the process that
-registered this shortcut can only navigate its own windows. If it still
-owns the key, use **Ctrl+Shift+J** within an Attn13 window until the old
-holder exits. You can finish existing sessions in their original windows.
+main, left and right portable instances.
+[lf-attn14](docs/attn-soft-20261227.md) keeps the shared shortcut and
+softens the selection outline. Two thin strokes pick up the tab color.
+Use the [Attn14 shortcuts](docs/attn-soft-20261227.md#shortcuts).
+Each generation searches only its own three paths. Elevated windows and
+unrelated copies are excluded. If an earlier build owns the key, use
+**Ctrl+Shift+J** within the new window until the old holder exits.
+You can finish existing sessions in their original windows.
 These local builds await owner acceptance.
 
 **Heard a question but saw no blink?** Check the EXE of the window that
@@ -79,9 +81,11 @@ Opening a newer build leaves the old sessions running in their original
 window. See the [signal checks](docs/attn-active-20261226.md#diagnosis).
 
 **Active tab comparison.** Save [Terminal-LF-active-tab.html](docs/Terminal-LF-active-tab.html)
-and open it locally in a browser. The four rows share one selection. Try the
-arrow keys, narrow tabs, similar colors and blinking alerts. The chosen design
-is **Б** (double outline). The demo runs offline and leaves Terminal unchanged.
+and open it locally in a browser. Compare **Б** (Attn13) with **Б₂** (Attn14)
+on the same tab. The latter uses two 1-DIP strokes at 60% opacity.
+The slider adjusts the outer stroke in the preview only. Select **Все варианты**
+to see all five rows together. Try the arrow keys, narrow tabs and similar colors.
+The demo runs offline and leaves Terminal unchanged.
 The [signal comparison](docs/Terminal-LF-attn12-signals.html) shows the
 second choice **Б** (amber edge) and other design experiments. The wait
 counter and oldest-first navigation are prototype options only.
@@ -565,7 +569,7 @@ then selected the older installation at the owner's request. The later
 | `Ctrl+Enter`, `Shift+Enter` | `User.AgentNewline`: send LF (`\n`) to the application |
 | `Alt+G` / `Alt+П` | `User.AgentCompact`: send `ESC+g` in both EN/RU layouts; Claude binds `/compact`, HCA handles it for interactive Codex |
 | `Alt+0` | `User.OpenExplorerHere` selects the Terminal folder profile by GUID. Direct folder opening by GUID needs patch 20. |
-| `Ctrl+Alt+J` | `User.ShowWaitingPane`: open a waiting pane from another app (patch 18), including the other installed Attn13 instances (patch 28) |
+| `Ctrl+Alt+J` | `User.ShowWaitingPane` opens a waiting pane from another app (patch 18), including the other installed instances of the same generation (patches 28–29) |
 | `Ctrl+Shift+F`, `Ctrl+Shift+P` | Standard search and command palette |
 
 `alt+g` matches Windows virtual key `G` in both layouts. The `sendInput` action
@@ -605,7 +609,7 @@ Save work and finish agents first. Panes/output restore; live programs do not.
 - Published `layout-fix.2` base: [v1.25.1912.0](https://github.com/microsoft/terminal/tree/v1.25.1912.0),
   `1cea42d433253d95c4487a3037db48197b5e72f4`.
 - Published `layout-fix.3` base: `v1.25.2733.0`, `dc8ae365847d41f62d1ebca93815bb00959bc12f`.
-- Current `lf-attn13` recipe uses `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
+- Current `lf-attn14` recipe uses `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
 - Original local patch commit: `a34eea7b524f7516c68014a14bb94e215520e0fc`.
 - [Full patch](patches/layout-fix.patch) changes three files: `TerminalPage.cpp`,
   `TerminalPage.h`, `TermControl.cpp`.
@@ -629,7 +633,8 @@ For the original paste builds take patches 9 and 10 from `aac43eb`. The two
 files now in the tree gained named Explorer targets on November 6.
 For attention builds use the newer base and numbered patches up to 19
 for `lf-attn5`, 20 for `lf-attn6`, 22 for `lf-attn8`, 23 for `lf-attn9`,
-24 for `lf-attn10`, 25 for `lf-attn11`, 27 for `lf-attn12` and 28 for `lf-attn13`.
+24 for `lf-attn10`, 25 for `lf-attn11`, 27 for `lf-attn12`, 28 for `lf-attn13`
+and 29 for `lf-attn14`.
 Include the reviewed square icon for branded
 builds. See [UPDATING.md](UPDATING.md) for the exact order and checks.
 
