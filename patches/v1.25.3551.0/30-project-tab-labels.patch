@@ -1,0 +1,352 @@
+diff --git a/src/cascadia/TerminalApp/Tab.cpp b/src/cascadia/TerminalApp/Tab.cpp
+--- a/src/cascadia/TerminalApp/Tab.cpp
++++ b/src/cascadia/TerminalApp/Tab.cpp
+@@ -58,6 +58,67 @@
+     }
+     return color.r == 0xFF && color.g == 0x3B && color.b == 0x30 ? 0xF0 : 0;
+ }
++
++// BEGIN LF project labels
++// Only use a directory already reported by the pane. No filesystem access,
++// chat parsing or per-user catalogue is needed on the UI thread.
++static std::wstring_view _projectFolder(std::wstring_view path) noexcept
++{
++    if (path.empty() || path.size() > 4096)
++    {
++        return {};
++    }
++    const auto linuxHome = path.starts_with(L"/home/");
++    const auto windowsPath = (path.size() > 2 && path[1] == L':' && path[2] == L'\\') ||
++                             path.starts_with(L"\\\\wsl.localhost\\") || path.starts_with(L"\\\\wsl$\\");
++    if (!linuxHome && !windowsPath)
++    {
++        return {};
++    }
++    const auto marker = windowsPath ? std::wstring_view{ L"\\Projects\\" } : std::wstring_view{ L"/Projects/" };
++    if (const auto start = path.find(marker); start != std::wstring_view::npos)
++    {
++        path.remove_prefix(start + marker.size());
++    }
++    else if (linuxHome)
++    {
++        const auto userEnd = path.find(L'/', 6);
++        if (userEnd == std::wstring_view::npos || userEnd == 6)
++        {
++            return {};
++        }
++        path.remove_prefix(userEnd + 1);
++    }
++    else
++    {
++        return {};
++    }
++    const auto name = path.substr(0, path.find_first_of(L"/\\"));
++    if (name.empty() || name == L"." || name == L".." || name == L"Projects" || name.size() > 255)
++    {
++        return {};
++    }
++    for (const auto ch : name)
++    {
++        if (ch < 0x20 || (ch >= 0x7f && ch <= 0x9f) || (ch >= 0x200b && ch <= 0x200f) ||
++            (ch >= 0x2028 && ch <= 0x202e) || (ch >= 0x2066 && ch <= 0x2069))
++        {
++            return {};
++        }
++    }
++    return name;
++}
++
++static std::wstring_view _projectTail(const std::wstring_view name) noexcept
++{
++    const auto at = name.find_last_of(L"-_");
++    if (at != std::wstring_view::npos && at > 0 && name.size() - at >= 2 && name.size() - at <= 5)
++    {
++        return name.substr(at);
++    }
++    return {};
++}
++// END LF project labels
+ 
+ namespace winrt::TerminalApp::implementation
+ {
+@@ -780,6 +841,7 @@
+             {
+                 const auto block = sender.as<WUX::Controls::ToolTip>().Content().as<WUX::Controls::TextBlock>();
+                 const auto lines = block.Inlines();
++                lines.GetAt(0).as<WUX::Documents::Run>().Text(tab->_CreateToolTipTitle());
+                 // Each opening reuses the original title and optional chord.
+                 const auto baseCount = tab->_keyChord.empty() ? 1u : 3u;
+                 while (lines.Size() > baseCount)
+@@ -1041,13 +1103,51 @@
+     {
+         ASSERT_UI_THREAD();
+ 
+-        const auto activeTitle = _GetActiveTitle();
+-        // Bubble our current tab text to anyone who's listening for changes.
+-        Title(activeTitle);
+-
+-        // Update the control to reflect the changed title
+-        _headerControl.Title(activeTitle);
+-        Automation::AutomationProperties::SetName(TabViewItem(), activeTitle);
++        // Keep the original application title for window consumers and the
++        // tooltip. A manual rename or an explicitly locked title wins.
++        Title(_GetActiveTitle());
++        winrt::hstring project;
++        if (_runtimeTabText.empty() && _activePane->_IsLeaf())
++        {
++            if (const auto control = GetActiveTerminalControl(); control && !control.Settings().SuppressApplicationTitle())
++            {
++                const auto directory = control.WorkingDirectory();
++                project = winrt::hstring{ _projectFolder(std::wstring_view{ directory }) };
++            }
++        }
++        if (_projectLabel != project)
++        {
++            _projectLabel = std::move(project);
++            _projectOrdinal = 1;
++            ProjectLabelChanged.raise();
++        }
++        else if (!_projectLabel.empty())
++        {
++            // The tooltip reads the latest chat title when it opens.
++            return;
++        }
++        _ApplyTabLabel();
++    }
++
++    void Tab::SetProjectOrdinal(const uint32_t ordinal)
++    {
++        if (_projectOrdinal != ordinal)
++        {
++            _projectOrdinal = ordinal;
++            _ApplyTabLabel();
++        }
++    }
++
++    void Tab::_ApplyTabLabel()
++    {
++        const auto label = _projectLabel.empty() ? Title() : _projectLabel;
++        const auto text = std::wstring_view{ label };
++        const auto tail = _projectTail(std::wstring_view{ _projectLabel });
++        const auto copy = _projectOrdinal > 1 ? til::hstring_format(FMT_COMPILE(L" \u00b7 {}"), _projectOrdinal) : winrt::hstring{};
++        _headerControl.Title(label);
++        _headerControl.TitlePrefix(winrt::hstring{ text.substr(0, text.size() - tail.size()) });
++        _headerControl.TitleSuffix(winrt::hstring{ tail } + copy);
++        Automation::AutomationProperties::SetName(TabViewItem(), label + copy);
+         _UpdateToolTip();
+     }
+ 
+@@ -2839,6 +2939,12 @@
+     // - The value to populate in the title run of the tool tip
+     winrt::hstring Tab::_CreateToolTipTitle()
+     {
++        if (!_projectLabel.empty())
++        {
++            const auto label = Automation::AutomationProperties::GetName(TabViewItem());
++            const auto task = Title();
++            return task.empty() || task == _projectLabel ? label : label + L"\n" + task;
++        }
+         if (const auto profile{ GetFocusedProfile() })
+         {
+             const auto profileName{ profile.Name() };
+diff --git a/src/cascadia/TerminalApp/Tab.h b/src/cascadia/TerminalApp/Tab.h
+--- a/src/cascadia/TerminalApp/Tab.h
++++ b/src/cascadia/TerminalApp/Tab.h
+@@ -65,6 +65,9 @@
+ 
+         void UpdateSettings(const winrt::Microsoft::Terminal::Settings::Model::CascadiaSettings& settings);
+         void UpdateTitle();
++        const winrt::hstring& ProjectLabel() const noexcept { return _projectLabel; }
++        void SetProjectOrdinal(uint32_t ordinal);
++        til::event<winrt::delegate<void()>> ProjectLabelChanged;
+ 
+         void Close();
+         void Shutdown();
+@@ -236,6 +239,9 @@
+         bool _changingActivePane{ false };
+ 
+         winrt::hstring _runtimeTabText{};
++        winrt::hstring _projectLabel{};
++        uint32_t _projectOrdinal{ 1 };
++        void _ApplyTabLabel();
+         bool _inRename{ false };
+         winrt::Windows::UI::Xaml::Controls::TextBox::LayoutUpdated_revoker _tabRenameBoxLayoutUpdatedRevoker;
+ 
+diff --git a/src/cascadia/TerminalApp/TabHeaderControl.h b/src/cascadia/TerminalApp/TabHeaderControl.h
+--- a/src/cascadia/TerminalApp/TabHeaderControl.h
++++ b/src/cascadia/TerminalApp/TabHeaderControl.h
+@@ -24,6 +24,8 @@
+ 
+         til::property_changed_event PropertyChanged;
+         WINRT_OBSERVABLE_PROPERTY(winrt::hstring, Title, PropertyChanged.raise);
++        WINRT_OBSERVABLE_PROPERTY(winrt::hstring, TitlePrefix, PropertyChanged.raise);
++        WINRT_OBSERVABLE_PROPERTY(winrt::hstring, TitleSuffix, PropertyChanged.raise);
+         WINRT_OBSERVABLE_PROPERTY(double, RenamerMaxWidth, PropertyChanged.raise);
+         WINRT_OBSERVABLE_PROPERTY(winrt::TerminalApp::TerminalTabStatus, TabStatus, PropertyChanged.raise);
+ 
+diff --git a/src/cascadia/TerminalApp/TabHeaderControl.idl b/src/cascadia/TerminalApp/TabHeaderControl.idl
+--- a/src/cascadia/TerminalApp/TabHeaderControl.idl
++++ b/src/cascadia/TerminalApp/TabHeaderControl.idl
+@@ -9,6 +9,8 @@
+     [default_interface] runtimeclass TabHeaderControl : Windows.UI.Xaml.Controls.UserControl, Windows.UI.Xaml.Data.INotifyPropertyChanged
+     {
+         String Title { get; set; };
++        String TitlePrefix { get; set; };
++        String TitleSuffix { get; set; };
+         Double RenamerMaxWidth { get; set; };
+ 
+         TabHeaderControl();
+diff --git a/src/cascadia/TerminalApp/TabHeaderControl.xaml b/src/cascadia/TerminalApp/TabHeaderControl.xaml
+--- a/src/cascadia/TerminalApp/TabHeaderControl.xaml
++++ b/src/cascadia/TerminalApp/TabHeaderControl.xaml
+@@ -14,7 +14,12 @@
+              MinHeight="16"
+              mc:Ignorable="d">
+ 
+-    <StackPanel x:Name="HeaderStackPanel"
++    <Grid>
++        <Grid.ColumnDefinitions>
++            <ColumnDefinition Width="Auto" />
++            <ColumnDefinition Width="*" />
++        </Grid.ColumnDefinitions>
++        <StackPanel x:Name="HeaderStackPanel"
+                 Orientation="Horizontal">
+         <mux:ProgressRing x:Name="HeaderProgressRing"
+                           Width="15"
+@@ -72,10 +77,17 @@
+                   FontSize="12"
+                   Glyph="&#xEC05;"
+                   Visibility="{x:Bind TabStatus.IsInputBroadcastActive, Mode=OneWay}" />
+-        <TextBlock x:Name="HeaderTextBlock"
+-                   Text="{x:Bind Title, Mode=OneWay}"
+-                   Visibility="Visible" />
+-        <TextBox x:Name="HeaderRenamerTextBox"
++        </StackPanel>
++        <!-- Reserve the distinguishing suffix and copy number before trimming. -->
++        <Grid x:Name="HeaderTextBlock" Grid.Column="1">
++            <Grid.ColumnDefinitions>
++                <ColumnDefinition Width="*" />
++                <ColumnDefinition Width="Auto" />
++            </Grid.ColumnDefinitions>
++            <TextBlock Text="{x:Bind TitlePrefix, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
++            <TextBlock Grid.Column="1" Text="{x:Bind TitleSuffix, Mode=OneWay}" />
++        </Grid>
++        <TextBox x:Name="HeaderRenamerTextBox" Grid.Column="1"
+                  Height="24"
+                  MinHeight="0"
+                  MaxWidth="{x:Bind RenamerMaxWidth, Mode=OneWay}"
+@@ -89,5 +101,5 @@
+                 <mtu:TextMenuFlyout />
+             </TextBox.ContextFlyout>
+         </TextBox>
+-    </StackPanel>
++    </Grid>
+ </UserControl>
+diff --git a/src/cascadia/TerminalApp/TabManagement.cpp b/src/cascadia/TerminalApp/TabManagement.cpp
+--- a/src/cascadia/TerminalApp/TabManagement.cpp
++++ b/src/cascadia/TerminalApp/TabManagement.cpp
+@@ -21,6 +21,7 @@
+ #include "../TerminalSettingsAppAdapterLib/TerminalSettings.h"
+ 
+ #include <shlobj.h>
++#include <map>
+ 
+ using namespace winrt;
+ using namespace winrt::Windows::Foundation::Collections;
+@@ -1033,6 +1034,23 @@
+             auto tabImpl{ winrt::get_self<Tab>(tab) };
+             tabImpl->UpdateTabViewIndex(i, size);
+         }
++        _UpdateProjectOrdinals();
++    }
++
++    // Recount in visual order on membership and project changes only.
++    // The agent's title spinner must not scan the other tabs.
++    void TerminalPage::_UpdateProjectOrdinals()
++    {
++        std::map<std::wstring, uint32_t> counts;
++        for (const auto& tab : _tabs)
++        {
++            const auto impl = winrt::get_self<Tab>(tab);
++            const auto& name = impl->ProjectLabel();
++            if (!name.empty())
++            {
++                impl->SetProjectOrdinal(++counts[std::wstring{ name.c_str(), name.size() }]);
++            }
++        }
+     }
+ 
+     // Method Description:
+diff --git a/src/cascadia/TerminalApp/TerminalPage.cpp b/src/cascadia/TerminalApp/TerminalPage.cpp
+--- a/src/cascadia/TerminalApp/TerminalPage.cpp
++++ b/src/cascadia/TerminalApp/TerminalPage.cpp
+@@ -2075,6 +2075,12 @@
+         // PropertyChanged is the generic mechanism by which the Tab
+         // communicates changes to any of its observable properties, including
+         // the Title
++        hostingTab.ProjectLabelChanged([weakThis]() {
++            if (const auto page = weakThis.get())
++            {
++                page->_UpdateProjectOrdinals();
++            }
++        });
+         hostingTab.PropertyChanged([weakTab, weakThis](auto&&, const WUX::Data::PropertyChangedEventArgs& args) {
+             auto page{ weakThis.get() };
+             auto tab{ weakTab.get() };
+diff --git a/src/cascadia/TerminalApp/TerminalPage.h b/src/cascadia/TerminalApp/TerminalPage.h
+--- a/src/cascadia/TerminalApp/TerminalPage.h
++++ b/src/cascadia/TerminalApp/TerminalPage.h
+@@ -235,6 +235,7 @@
+         static winrt::com_ptr<Tab> _GetTabImpl(const TerminalApp::Tab& tab);
+ 
+         void _UpdateTabIndices();
++        void _UpdateProjectOrdinals();
+ 
+         TerminalApp::Tab _settingsTab{ nullptr };
+ 
+diff --git a/src/cascadia/TerminalCore/TerminalApi.cpp b/src/cascadia/TerminalCore/TerminalApi.cpp
+--- a/src/cascadia/TerminalCore/TerminalApi.cpp
++++ b/src/cascadia/TerminalCore/TerminalApi.cpp
+@@ -244,7 +244,16 @@
+         logged = true;
+     }
+ 
+-    _workingDirectory = uri;
++    if (_workingDirectory != uri)
++    {
++        _workingDirectory = uri;
++        // A shell can change the project without changing its window title.
++        // Reuse the throttled UI notification and leave the OSC title intact.
++        if (_pfnTitleChanged && !_suppressApplicationTitle)
++        {
++            _pfnTitleChanged(GetConsoleTitle());
++        }
++    }
+ }
+ 
+ void Terminal::PlayMidiNote(const int noteNumber, const int velocity, const std::chrono::microseconds duration)
+diff --git a/src/cascadia/WindowsTerminal/WindowEmperor.cpp b/src/cascadia/WindowsTerminal/WindowEmperor.cpp
+--- a/src/cascadia/WindowsTerminal/WindowEmperor.cpp
++++ b/src/cascadia/WindowsTerminal/WindowEmperor.cpp
+@@ -1029,7 +1029,7 @@
+     }
+     // END Waiting order
+ 
+-    static constexpr wchar_t marker[] = L"Terminal.LF.Waiting.14";
++    static constexpr wchar_t marker[] = L"Terminal.LF.Waiting.15";
+     static constexpr UINT_PTR probeTimer = 0x4c46;
+     static constexpr UINT_PTR retryTimer = 0x4c47;
+ 
+@@ -1066,9 +1066,9 @@
+     const auto& binding = til::at(_bindings, index);
+     const auto exe = wil::QueryFullProcessImageNameW<std::wstring>();
+     constexpr std::wstring_view suffixes[]{
+-        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn14\terminal-1.25.3551.0\WindowsTerminal.exe)",
+-        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn14-dual\Left\WindowsTerminal.exe)",
+-        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn14-dual\Right\WindowsTerminal.exe)"
++        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn15\terminal-1.25.3551.0\WindowsTerminal.exe)",
++        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn15-dual\Left\WindowsTerminal.exe)",
++        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn15-dual\Right\WindowsTerminal.exe)"
+     };
+     for (size_t i = 0; i < std::size(suffixes); ++i)
+     {

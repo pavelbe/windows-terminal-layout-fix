@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)][string]$PackageDirectory,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$ReceiptSha256,
     [switch]$Run,
+    [switch]$ProjectTitles,
     [switch]$Completion,
     [switch]$Outline,
     [ValidateSet('dark','light')][string]$Palette,
@@ -17,6 +18,9 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($ProjectTitles -and ($Completion -or $Outline -or $Palette -or $Edge -or $Jump -or $Active)) {
+    throw 'Use -ProjectTitles in a separate run.'
+}
 if ($Active -and $Completion) { throw 'Run -Active and -Completion separately.' }
 if ($Jump -and (!$Edge -or $Active -or $Completion)) { throw 'Use -Jump with -Edge in a separate run.' }
 if ($Palette -and (!$Outline -or $Active -or $Completion -or $Jump -or $Edge)) {
@@ -41,7 +45,7 @@ foreach ($item in $items) {
     }
 }
 $version = (Get-Item -LiteralPath (Join-Path $runtime 'WindowsTerminal.exe')).VersionInfo.ProductVersion
-$softOutline = $version -eq '1.25.3551.0-local-layoutfix-attn14'
+$softOutline = $version -match '^1\.25\.3551\.0-local-layoutfix-attn(14|15)$'
 if (-not $Run) {
     Write-Output "Verified $($items.Count) files. Use -Run to open a disposable window."
     exit 0
@@ -54,6 +58,25 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class TabProbe {
+    // Route the fixture-only rename and reset bindings to its own focused child.
+    [StructLayout(LayoutKind.Sequential)] public struct Info {
+        public int cb, flags;
+        public IntPtr active, focus, capture, menu, move, caret;
+        public Rect rc;
+    }
+    [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint thread, ref Info info);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr w, uint msg, IntPtr key, IntPtr lp);
+    public static void Rename(IntPtr window, uint pid, int key, int scan) {
+        var info = new Info { cb = Marshal.SizeOf<Info>() };
+        var tid = GetWindowThreadProcessId(window, out uint id);
+        if (tid == 0 || id != pid || !GetGUIThreadInfo(tid, ref info) || info.active != window ||
+            info.focus == IntPtr.Zero || GetWindowThreadProcessId(info.focus, out uint child) != tid || child != pid)
+            throw new Exception("Test child unavailable");
+        int flags = (scan << 16) | 1;
+        if (!PostMessage(info.focus, 0x100, (IntPtr)key, (IntPtr)flags) ||
+            !PostMessage(info.focus, 0x101, (IntPtr)key, (IntPtr)(flags | unchecked((int)0xc0000000))))
+            throw new Exception("Can't address test child");
+    }
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int x, y, right, bottom; }
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr wnd, IntPtr dc, int flags);
@@ -279,6 +302,22 @@ function Assert-Badge($index, $begin, $end, $visible, $reason) {
     }
 }
 
+function Assert-ProjectTitles([string]$reason, [string[]]$expected, [string]$windowTitle) {
+    $limit = [datetime]::UtcNow.AddSeconds(6)
+    do {
+        Start-Sleep -Milliseconds 100
+        $null = [TabProbe]::Bounds($handle, $child.Id)
+        $child.Refresh()
+        $names = @($form.FindAll([Windows.Automation.TreeScope]::Descendants, $query) |
+            ForEach-Object { $_.Current.Name })
+        if (($names -join '|') -ceq ($expected -join '|') -and $child.MainWindowTitle.Contains($windowTitle)) {
+            Write-Output "PASS $reason [$($names -join ', ')]"
+            return
+        }
+    } until ([datetime]::UtcNow -gt $limit)
+    throw "Failed $reason [$($names -join ', ')] window title [$($child.MainWindowTitle)]"
+}
+
 $root = Join-Path ([IO.Path]::GetTempPath()) ('lf-tab-probe-' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $root
 $child = $null
@@ -315,6 +354,13 @@ try {
             closeOnExit = 'always'
         }) }
     }
+    if ($ProjectTitles) {
+        $settings.actions = @(
+            @{id='User.SetLabel'; command=@{action='renameTab'; title='Chosen'}},
+            @{id='User.ClearLabel'; command=@{action='renameTab'; title=''}}
+        )
+        $settings.keybindings = @(@{id='User.SetLabel';keys='f7'},@{id='User.ClearLabel';keys='f8'})
+    }
     if ($Palette) { $settings.themes[0].window.applicationTheme = $Palette }
     if ($Jump) {
         $settings.actions = @(@{ id='User.ShowWaitingPane'; command=@{
@@ -332,6 +378,36 @@ try {
     Set-Content -LiteralPath "$root\send.ps1" -Value @'
 param($Role)
 $ErrorActionPreference = 'Stop'
+if ($Role -in 'First','Locked','Fallback','Left','Right') {
+    $folder = switch ($Role) {
+        'Fallback' { '/home/test' }
+        'Left' { '/home/test/Projects/atlas-desk' }
+        default { '/home/test/Projects/atlas-site/src' }
+    }
+    [Console]::Write(('{0}]9;9;{1}{0}\{0}]2;Task {2}{0}\' -f [char]27, $folder, $Role))
+    [IO.File]::WriteAllText("$PSScriptRoot\$Role.ready", 'ready')
+    $limit = [datetime]::UtcNow.AddSeconds(55)
+    $step = 0
+    while (![IO.File]::Exists("$PSScriptRoot\stop") -and [datetime]::UtcNow -lt $limit) {
+        if ($Role -eq 'Right') {
+            if ($step -eq 0 -and [IO.File]::Exists("$PSScriptRoot\title")) {
+                [Console]::Write(('{0}]2;Revised task{0}\' -f [char]27))
+                $step++
+            }
+            if ($step -eq 1 -and [IO.File]::Exists("$PSScriptRoot\change")) {
+                [Console]::Write(('{0}]9;9;/home/test/Projects/tools/lib{0}\' -f [char]27))
+                $step++
+            }
+            if ($step -eq 2 -and [IO.File]::Exists("$PSScriptRoot\folder")) {
+                [Console]::Write(('{0}]9;9;/home/test/Projects/other/lib{0}\' -f [char]27))
+                [IO.File]::WriteAllText("$PSScriptRoot\sent", 'sent')
+                $step++
+            }
+        }
+        Start-Sleep -Milliseconds 70
+    }
+    exit
+}
 $blue = '#3366CC'
 $amber = '#FFB300'
 $end = [string][char]27 + '\'
@@ -423,6 +499,7 @@ for ($i = 0; $i -le 40; $i++) {
     $exe = Join-Path $root 'WindowsTerminal.exe'
     $roles = 'Pinned','Regular','Split','Partner','Idle'
     if ($Active) { $roles[4] = 'Active' }
+    if ($ProjectTitles) { $roles = 'First','Locked','Fallback','Left','Right' }
     if ($Palette) {
         $colors = [ordered]@{ Pinned = '0D9488'; Regular = '25262A'; Pale = 'E8F1FB'; Idle = 'FFCA45' }
         $roles = @($colors.Keys)
@@ -432,13 +509,15 @@ for ($i = 0; $i -le 40; $i++) {
             'Pinned' { 'new-tab --tabColor "#3366CC"' }
             'Active' { 'new-tab --tabColor "#F97316"' }
             'Idle' { if ($Outline) { 'new-tab --tabColor "#FFCA45"' } else { 'new-tab' } }
-            'Partner' { 'split-pane -V' }
+            { $_ -in 'Partner','Right' } { 'split-pane -V' }
             default { 'new-tab' }
         }
         if ($Palette) { $verb = 'new-tab --tabColor "#{0}"' -f $colors[$role] }
-        '{0} --title LF-{1} --suppressApplicationTitle "{2}\pwsh.exe" -NoLogo -NoProfile -NonInteractive -File "{3}\send.ps1" {1}' -f $verb, $role, $PSHOME, $root
+        $title = if ($ProjectTitles -and $role -ne 'Locked') { '--useApplicationTitle' } else { "--title LF-$role --suppressApplicationTitle" }
+        '{0} {1} "{2}\pwsh.exe" -NoLogo -NoProfile -NonInteractive -File "{3}\send.ps1" {4}' -f $verb, $title, $PSHOME, $root, $role
     }
     $target = if ($Completion) { 'LF-Completion' } else { 'new' }
+    if ($ProjectTitles) { $target = 'LF-' + [guid]::NewGuid().ToString('N') }
     $arguments = "-w $target --size 110,12 " + ($commands -join ' ; ')
     $child = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList $arguments -PassThru
     $limit = [datetime]::UtcNow.AddSeconds(20)
@@ -460,6 +539,38 @@ for ($i = 0; $i -le 40; $i++) {
         throw 'Expected four tabs with the last one selected.'
     }
     Start-Sleep -Milliseconds 400
+    if ($ProjectTitles) {
+        $expected = 'atlas-site','LF-Locked','Task Fallback','atlas-site · 2'
+        Assert-ProjectTitles 'directory, locked title, fallback and duplicate' $expected 'Task Right'
+        [IO.File]::WriteAllText("$root\title", 'go')
+        Assert-ProjectTitles 'title changed, label stable' $expected 'Revised task'
+        [IO.File]::WriteAllText("$root\change", 'go')
+        $expected[3] = 'tools'
+        Assert-ProjectTitles 'directory changed, title stable' $expected 'Revised task'
+        [TabProbe]::Rename($handle, $child.Id, 0x76, 0x41) # F7
+        $expected[3] = 'Chosen'
+        Assert-ProjectTitles 'manual override' $expected 'Chosen'
+        [IO.File]::WriteAllText("$root\folder", 'go')
+        $limit = [datetime]::UtcNow.AddSeconds(4)
+        while (![IO.File]::Exists("$root\sent")) {
+            if ([datetime]::UtcNow -gt $limit) { throw 'Directory update not sent.' }
+            Start-Sleep -Milliseconds 70
+        }
+        Start-Sleep -Milliseconds 300
+        Assert-ProjectTitles 'manual name survives directory change' $expected 'Chosen'
+        [TabProbe]::Rename($handle, $child.Id, 0x77, 0x42) # F8
+        $expected[3] = 'other'
+        Assert-ProjectTitles 'reset follows the current directory' $expected 'Revised task'
+        foreach ($side in 'left','right') {
+            $null = [TabProbe]::Bounds($handle, $child.Id)
+            $client = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList "-w $target move-focus $side" -PassThru
+            if (!$client.WaitForExit(5000) -or $client.ExitCode) { throw 'Could not change pane focus.' }
+            $expected[3] = if ($side -eq 'left') { 'atlas-desk' } else { 'other' }
+            $task = if ($side -eq 'left') { 'Task Left' } else { 'Revised task' }
+            Assert-ProjectTitles "focus $side" $expected $task
+        }
+        return
+    }
     if ($Palette) {
         # Move off the initial tab first. Selecting it twice can superimpose
         # the keyboard focus rectangle over the outline under test.
