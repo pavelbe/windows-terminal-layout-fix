@@ -1,0 +1,496 @@
+diff --git a/src/cascadia/TerminalApp/App.xaml b/src/cascadia/TerminalApp/App.xaml
+--- a/src/cascadia/TerminalApp/App.xaml
++++ b/src/cascadia/TerminalApp/App.xaml
+@@ -50,6 +50,18 @@
+                     <Thickness x:Key="TabViewItemBorderThickness">1,1,1,0</Thickness>
+ 
+                     <!-- Only the coloured surface pulses. The two glyphs remain opaque. -->
++                    <DataTemplate x:Key="LFClaudeCompact">
++                        <Grid Grid.Column="1" HorizontalAlignment="Left" Width="32" IsHitTestVisible="False">
++                            <Grid Width="22" Height="20" CornerRadius="6" Background="#052639">
++                                <Path Data="M 1.5,10 H 7 M 3.5,6.5 L 7,10 L 3.5,13.5"
++                                      Stroke="#81E1FF" StrokeThickness="2" StrokeLineJoin="Round"
++                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
++                                <Path Data="M 20.5,10 H 15 M 18.5,6.5 L 15,10 L 18.5,13.5"
++                                      Stroke="#81E1FF" StrokeThickness="2" StrokeLineJoin="Round"
++                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
++                            </Grid>
++                        </Grid>
++                    </DataTemplate>
+                     <DataTemplate x:Key="LFWaitingTabSignal">
+                         <Grid Grid.Column="1"
+                               HorizontalAlignment="Left"
+diff --git a/src/cascadia/TerminalApp/Tab.cpp b/src/cascadia/TerminalApp/Tab.cpp
+--- a/src/cascadia/TerminalApp/Tab.cpp
++++ b/src/cascadia/TerminalApp/Tab.cpp
+@@ -290,6 +290,7 @@
+         auto steady = false;
+         auto completed = false;
+         auto busy = false;
++        PaneSignal::Clock::time_point latest{};
+         if (_rootPane)
+         {
+             _rootPane->WalkTree([&](const auto& pane) {
+@@ -303,6 +304,17 @@
+                     {
+                         auto& signal = it->second.signal;
+                         signal.Update(state);
++                        if (signal.compactUntil > latest)
++                        {
++                            if (signal.compactUntil > PaneSignal::Clock::now())
++                            {
++                                latest = signal.compactUntil;
++                            }
++                            else
++                            {
++                                signal.compactUntil = {};
++                            }
++                        }
+                         completed = completed || signal.completed;
+                     }
+                 }
+@@ -341,7 +353,9 @@
+             });
+         }
+ 
+-        _SetCompletionVisible(completed && !busy);
++        _SetCompactUntil(latest);
++        const auto compact = latest != PaneSignal::Clock::time_point{};
++        _SetCompletionVisible(completed && !busy && !compact);
+ 
+         // Repeated progress alone never starts a second blink.
+         auto newSignal = reminder && !_focused();
+@@ -358,6 +372,7 @@
+             }
+         }
+ 
++        HideIcon(busy || compact);
+         if (_waitingPanes.empty())
+         {
+             if (_attentionColor)
+@@ -368,6 +383,11 @@
+                 _attentionColor.reset();
+                 _RecalculateAndApplyTabColor();
+             }
++            if (compact || _showingCompact)
++            {
++                _RefreshAttentionPulse();
++            }
++            _tabStatus.IsProgressRingActive(busy && !_signalBlock);
+             return;
+         }
+ 
+@@ -392,6 +412,7 @@
+             _reminderActive = reminder && _focused() && _windowActive;
+         }
+         _RefreshAttentionPulse();
++        _tabStatus.IsProgressRingActive(!_signalBlock);
+     }
+ 
+     void Tab::SetWindowActive(const bool active)
+@@ -479,18 +500,81 @@
+                 }
+             }
+             _signalBlock = nullptr;
++            _showingCompact = false;
+             _headerControl.Margin(WUX::Thickness{});
+         }
+     }
+ 
++    void Tab::_SetCompactUntil(const PaneSignal::Clock::time_point deadline)
++    {
++        if (deadline == _compactUntil && _compactTimer.IsEnabled())
++        {
++            return;
++        }
++        if (deadline == PaneSignal::Clock::time_point{} && _compactUntil == deadline)
++        {
++            return;
++        }
++        _compactTimer.Stop();
++        _compactUntil = deadline;
++        if (deadline != PaneSignal::Clock::time_point{})
++        {
++            if (!_compactTimer)
++            {
++                _compactTimer.Tick([weakThis = get_weak()](auto&&, auto&&) {
++                    if (const auto tab = weakThis.get())
++                    {
++                        tab->_compactTimer.Stop();
++                        tab->_UpdateAttention();
++                    }
++                });
++            }
++            const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - PaneSignal::Clock::now());
++            _compactTimer.Interval(std::max(std::chrono::milliseconds{ 1 }, remaining));
++            _compactTimer.Start();
++        }
++    }
++
++    void Tab::_AnimateCompact()
++    {
++        static thread_local const Windows::UI::ViewManagement::UISettings settings;
++        if (!settings.AnimationsEnabled())
++        {
++            return;
++        }
++        const auto arrows = _signalBlock.Children().GetAt(0).as<WUX::Controls::Grid>().Children();
++        for (uint32_t i = 0; i < 2; ++i)
++        {
++            const auto arrow = arrows.GetAt(i);
++            WUX::Hosting::ElementCompositionPreview::SetIsTranslationEnabled(arrow, true);
++            const auto visual = WUX::Hosting::ElementCompositionPreview::GetElementVisual(arrow);
++            const auto compositor = visual.Compositor();
++            const auto ease = compositor.CreateCubicBezierEasingFunction({ 0.42f, 0.0f }, { 0.58f, 1.0f });
++            const auto cycle = compositor.CreateVector3KeyFrameAnimation();
++            const auto dx = i == 0 ? 2.0f : -2.0f;
++            cycle.InsertKeyFrame(0.0f, { 0, 0, 0 });
++            cycle.InsertKeyFrame(0.48f, { dx, 0, 0 }, ease);
++            cycle.InsertKeyFrame(0.60f, { dx, 0, 0 });
++            cycle.InsertKeyFrame(1.0f, { 0, 0, 0 }, ease);
++            cycle.Duration(std::chrono::milliseconds{ 1650 });
++            cycle.IterationBehavior(Windows::UI::Composition::AnimationIterationBehavior::Forever);
++            visual.StartAnimation(L"Translation", cycle);
++        }
++    }
++
+     void Tab::_RefreshAttentionPulse()
+     {
+-        if (!_attentionColor || !TabViewItem().IsLoaded())
++        const auto compact = !_attentionColor && _compactUntil != PaneSignal::Clock::time_point{};
++        if (_signalBlock && compact != _showingCompact)
++        {
++            _HideSignal();
++        }
++        if ((!_attentionColor && !compact) || !TabViewItem().IsLoaded())
+         {
+             return;
+         }
+ 
+-        const auto error = _attentionColor->g == 0x3B;
++        const auto error = _attentionColor && _attentionColor->g == 0x3B;
+         if (!_signalBlock)
+         {
+             const auto item = TabViewItem();
+@@ -504,7 +588,7 @@
+                 return;
+             }
+             const auto resources = Application::Current().Resources();
+-            const auto key = box_value(L"LFWaitingTabSignal");
++            const auto key = box_value(hstring{ compact ? L"LFClaudeCompact" : L"LFWaitingTabSignal" });
+             if (!resources.HasKey(key))
+             {
+                 return;
+@@ -524,6 +608,16 @@
+             children.InsertAt(at, _signalBlock);
+             _LayoutSignal();
+             _showingError = false;
++            _showingCompact = compact;
++            if (compact)
++            {
++                _AnimateCompact();
++            }
++        }
++        if (compact)
++        {
++            _tabStatus.IsProgressRingActive(false);
++            return;
+         }
+         if (_showingError != error)
+         {
+@@ -1983,6 +2077,21 @@
+                     tab->_RefreshAttentionPulse();
+                 }
+             });
++            events.ClaudeCompactChanged = terminal.GetTermControl().ClaudeCompactChanged(
++                winrt::auto_revoke,
++                [dispatcher, weakThis, paneId](auto&&, const IInspectable& value) {
++                    const auto active = winrt::unbox_value<bool>(value);
++                    std::ignore = dispatcher.TryEnqueue([weakThis, paneId, active]() {
++                        if (const auto tab{ weakThis.get() })
++                        {
++                            if (const auto it = tab->_contentEvents.find(paneId); it != tab->_contentEvents.end())
++                            {
++                                it->second.signal.SetCompact(active);
++                                tab->_UpdateAttention();
++                            }
++                        }
++                    });
++                });
+             events.AgentCompleted = terminal.GetTermControl().AgentCompleted(
+                 winrt::auto_revoke,
+                 [dispatcher, weakThis, paneId](auto&&, auto&&) {
+@@ -2066,15 +2175,6 @@
+                 const auto progressValue = gsl::narrow<uint32_t>(state.Progress());
+                 _tabStatus.ProgressValue(progressValue);
+             }
+-            // Hide the tab icon (the progress ring is placed over it)
+-            HideIcon(true);
+-            _tabStatus.IsProgressRingActive((taskbarState != 2 && taskbarState != 4) || !_signalBlock);
+-        }
+-        else
+-        {
+-            // Show the tab icon
+-            HideIcon(false);
+-            _tabStatus.IsProgressRingActive(false);
+         }
+ 
+         _UpdateAttention();
+diff --git a/src/cascadia/TerminalApp/Tab.h b/src/cascadia/TerminalApp/Tab.h
+--- a/src/cascadia/TerminalApp/Tab.h
++++ b/src/cascadia/TerminalApp/Tab.h
+@@ -189,6 +189,18 @@
+             Clock::time_point since{};
+             uint64_t state{};
+             bool completed{};
++
++            Clock::time_point compactUntil{};
++
++            void SetCompact(const bool active)
++            {
++                // A missing end (e.g. killed client) cannot leave a permanent icon.
++                compactUntil = active ? Clock::now() + std::chrono::seconds{ 35 } : Clock::time_point{};
++                if (active)
++                {
++                    completed = false;
++                }
++            }
+ 
+             void Update(const uint64_t current)
+             {
+@@ -222,6 +234,7 @@
+             // These events literally only apply if the content is a TermControl.
+             winrt::Microsoft::Terminal::Control::TermControl::KeySent_revoker KeySent;
+             winrt::Microsoft::Terminal::Control::TermControl::AgentCompleted_revoker AgentCompleted;
++            winrt::Microsoft::Terminal::Control::TermControl::ClaudeCompactChanged_revoker ClaudeCompactChanged;
+             winrt::Microsoft::Terminal::Control::TermControl::ScrollbackChanged_revoker ScrollbackChanged;
+             winrt::Microsoft::Terminal::Control::TermControl::CharSent_revoker CharSent;
+             winrt::Microsoft::Terminal::Control::TermControl::StringSent_revoker StringSent;
+@@ -249,6 +262,11 @@
+         void _Setup();
+ 
+         SafeDispatcherTimer _completionTimer;
++        SafeDispatcherTimer _compactTimer;
++        PaneSignal::Clock::time_point _compactUntil{};
++        bool _showingCompact{ false };
++        void _SetCompactUntil(PaneSignal::Clock::time_point deadline);
++        void _AnimateCompact();
+         void _SetCompletionVisible(bool visible);
+         winrt::hstring _WaitingHint() const;
+         void _ShowCompletion(uint32_t paneId);
+diff --git a/src/cascadia/TerminalControl/ControlCore.cpp b/src/cascadia/TerminalControl/ControlCore.cpp
+--- a/src/cascadia/TerminalControl/ControlCore.cpp
++++ b/src/cascadia/TerminalControl/ControlCore.cpp
+@@ -118,6 +118,7 @@
+         auto pfnWarningBell = [this] { _terminalWarningBell(); };
+         _terminal->SetWarningBellCallback(pfnWarningBell);
+         _terminal->SetAgentCompletedCallback([this] { AgentCompleted.raise(*this, nullptr); });
++        _terminal->SetClaudeCompactCallback([this](bool active) { ClaudeCompactChanged.raise(*this, winrt::box_value(active)); });
+ 
+         auto pfnTitleChanged = [this](auto&& PH1) { _terminalTitleChanged(std::forward<decltype(PH1)>(PH1)); };
+         _terminal->SetTitleChangedCallback(pfnTitleChanged);
+diff --git a/src/cascadia/TerminalControl/ControlCore.h b/src/cascadia/TerminalControl/ControlCore.h
+--- a/src/cascadia/TerminalControl/ControlCore.h
++++ b/src/cascadia/TerminalControl/ControlCore.h
+@@ -279,6 +279,7 @@
+         til::typed_event<IInspectable, Control::WriteToClipboardEventArgs> WriteToClipboard;
+         til::typed_event<> WarningBell;
+         til::typed_event<> AgentCompleted;
++        til::typed_event<> ClaudeCompactChanged;
+         til::typed_event<> TabColorChanged;
+         til::typed_event<> BackgroundColorChanged;
+         til::typed_event<IInspectable, Control::ScrollPositionChangedArgs> ScrollPositionChanged;
+diff --git a/src/cascadia/TerminalControl/ControlCore.idl b/src/cascadia/TerminalControl/ControlCore.idl
+--- a/src/cascadia/TerminalControl/ControlCore.idl
++++ b/src/cascadia/TerminalControl/ControlCore.idl
+@@ -219,6 +219,7 @@
+ 
+         event Windows.Foundation.TypedEventHandler<Object, CompletionsChangedEventArgs> CompletionsChanged;
+         event Windows.Foundation.TypedEventHandler<Object, Object> AgentCompleted;
++        event Windows.Foundation.TypedEventHandler<Object, Object> ClaudeCompactChanged;
+ 
+     };
+ }
+diff --git a/src/cascadia/TerminalControl/TermControl.cpp b/src/cascadia/TerminalControl/TermControl.cpp
+--- a/src/cascadia/TerminalControl/TermControl.cpp
++++ b/src/cascadia/TerminalControl/TermControl.cpp
+@@ -329,6 +329,7 @@
+         _revokers.TabColorChanged = _core.TabColorChanged(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleTabColorChanged });
+         _revokers.TaskbarProgressChanged = _core.TaskbarProgressChanged(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleSetTaskbarProgress });
+         _revokers.AgentCompleted = _core.AgentCompleted(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleAgentCompleted });
++        _revokers.ClaudeCompactChanged = _core.ClaudeCompactChanged(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleClaudeCompactChanged });
+         _revokers.ConnectionStateChanged = _core.ConnectionStateChanged(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleConnectionStateChanged });
+         _revokers.ShowWindowChanged = _core.ShowWindowChanged(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleShowWindowChanged });
+         _revokers.CloseTerminalRequested = _core.CloseTerminalRequested(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleCloseTerminalRequested });
+diff --git a/src/cascadia/TerminalControl/TermControl.h b/src/cascadia/TerminalControl/TermControl.h
+--- a/src/cascadia/TerminalControl/TermControl.h
++++ b/src/cascadia/TerminalControl/TermControl.h
+@@ -228,6 +228,7 @@
+         BUBBLED_FORWARDED_TYPED_EVENT(TabColorChanged,          IInspectable, IInspectable);
+         BUBBLED_FORWARDED_TYPED_EVENT(SetTaskbarProgress,       IInspectable, IInspectable);
+         BUBBLED_FORWARDED_TYPED_EVENT(AgentCompleted,          IInspectable, IInspectable);
++        BUBBLED_FORWARDED_TYPED_EVENT(ClaudeCompactChanged,          IInspectable, IInspectable);
+         BUBBLED_FORWARDED_TYPED_EVENT(ConnectionStateChanged,   IInspectable, IInspectable);
+         BUBBLED_FORWARDED_TYPED_EVENT(ShowWindowChanged,        IInspectable, Control::ShowWindowArgs);
+         BUBBLED_FORWARDED_TYPED_EVENT(CloseTerminalRequested,   IInspectable, IInspectable);
+@@ -469,6 +470,7 @@
+             Control::ControlCore::TabColorChanged_revoker TabColorChanged;
+             Control::ControlCore::TaskbarProgressChanged_revoker TaskbarProgressChanged;
+             Control::ControlCore::AgentCompleted_revoker AgentCompleted;
++            Control::ControlCore::ClaudeCompactChanged_revoker ClaudeCompactChanged;
+             Control::ControlCore::ConnectionStateChanged_revoker ConnectionStateChanged;
+             Control::ControlCore::ShowWindowChanged_revoker ShowWindowChanged;
+             Control::ControlCore::CloseTerminalRequested_revoker CloseTerminalRequested;
+diff --git a/src/cascadia/TerminalControl/TermControl.idl b/src/cascadia/TerminalControl/TermControl.idl
+--- a/src/cascadia/TerminalControl/TermControl.idl
++++ b/src/cascadia/TerminalControl/TermControl.idl
+@@ -171,6 +171,7 @@
+         // Frame palette entry before any starting tab color takes precedence.
+         Microsoft.Terminal.Core.OptionalColor ApplicationTabColor { get; };
+         event Windows.Foundation.TypedEventHandler<Object, Object> AgentCompleted;
++        event Windows.Foundation.TypedEventHandler<Object, Object> ClaudeCompactChanged;
+         event Windows.Foundation.TypedEventHandler<Object, Object> ScrollbackChanged;
+     }
+ }
+diff --git a/src/cascadia/TerminalCore/Terminal.hpp b/src/cascadia/TerminalCore/Terminal.hpp
+--- a/src/cascadia/TerminalCore/Terminal.hpp
++++ b/src/cascadia/TerminalCore/Terminal.hpp
+@@ -154,6 +154,7 @@
+     void ReturnAnswerback() override;
+     void WarningBell() override;
+     void NotifyAgentCompletion() override;
++    void NotifyClaudeCompact(bool active) override;
+     void SetWindowTitle(const std::wstring_view title) override;
+     CursorType GetUserDefaultCursorStyle() const noexcept override;
+     bool ResizeWindow(const til::CoordType width, const til::CoordType height) override;
+@@ -237,6 +238,7 @@
+     void SetWriteInputCallback(std::function<void(std::wstring_view)> pfn) noexcept;
+     void SetWarningBellCallback(std::function<void()> pfn) noexcept;
+     void SetAgentCompletedCallback(std::function<void()> pfn) noexcept;
++    void SetClaudeCompactCallback(std::function<void(bool)> pfn) noexcept;
+     void SetTitleChangedCallback(std::function<void(std::wstring_view)> pfn) noexcept;
+     void SetCopyToClipboardCallback(std::function<void(wil::zwstring_view)> pfn) noexcept;
+     void SetScrollPositionChangedCallback(std::function<void(const int, const int, const int)> pfn) noexcept;
+@@ -337,6 +339,7 @@
+     std::function<void(std::wstring_view)> _pfnWriteInput;
+     std::function<void()> _pfnWarningBell;
+     std::function<void()> _pfnAgentCompleted;
++    std::function<void(bool)> _pfnClaudeCompact;
+     std::function<void(std::wstring_view)> _pfnTitleChanged;
+     std::function<void(wil::zwstring_view)> _pfnCopyToClipboard;
+ 
+diff --git a/src/cascadia/TerminalCore/TerminalApi.cpp b/src/cascadia/TerminalCore/TerminalApi.cpp
+--- a/src/cascadia/TerminalCore/TerminalApi.cpp
++++ b/src/cascadia/TerminalCore/TerminalApi.cpp
+@@ -89,6 +89,19 @@
+ void Terminal::SetAgentCompletedCallback(std::function<void()> pfn) noexcept
+ {
+     _pfnAgentCompleted.swap(pfn);
++}
++
++void Terminal::SetClaudeCompactCallback(std::function<void(bool)> pfn) noexcept
++{
++    _pfnClaudeCompact.swap(pfn);
++}
++
++void Terminal::NotifyClaudeCompact(const bool active)
++{
++    if (_pfnClaudeCompact)
++    {
++        _pfnClaudeCompact(active);
++    }
+ }
+ 
+ void Terminal::NotifyAgentCompletion()
+diff --git a/src/cascadia/UnitTests_TerminalCore/TerminalApiTest.cpp b/src/cascadia/UnitTests_TerminalCore/TerminalApiTest.cpp
+--- a/src/cascadia/UnitTests_TerminalCore/TerminalApiTest.cpp
++++ b/src/cascadia/UnitTests_TerminalCore/TerminalApiTest.cpp
+@@ -41,6 +41,7 @@
+ 
+         TEST_METHOD(SetTaskbarProgress);
+         TEST_METHOD(AgentCompletion);
++        TEST_METHOD(ClaudeCompact);
+         TEST_METHOD(SetWorkingDirectory);
+     };
+ };
+@@ -315,6 +316,29 @@
+     VERIFY_ARE_NOT_EQUAL(oldAttributes.GetHyperlinkId(), tbi.GetCurrentAttributes().GetHyperlinkId());
+ }
+ 
++void TerminalCoreUnitTests::TerminalApiTest::ClaudeCompact()
++{
++    Terminal term{ Terminal::TestDummyMarker{} };
++    DummyRenderer renderer{ &term };
++    term.Create({ 100, 100 }, 0, renderer);
++    auto& sm = *term._stateMachine;
++    std::wstring events;
++    term.SetClaudeCompactCallback([&](bool active) { events += active ? L'1' : L'0'; });
++    term.SetAgentCompletedCallback([&] { events += L'D'; });
++    term.SetWarningBellCallback([&] { events += L'B'; });
++    sm.ProcessString(L"\x1b]9;4;4;25\x1b\\");
++    sm.ProcessString(L"\x1b]9001;LF;ClaudeCompact;1;extra\x1b\\");
++    sm.ProcessString(L"\x1b]9001;LF;ClaudeCompact;2\x1b\\");
++    sm.ProcessString(L"\x1b]9001;LF;CodexCompact;1\x1b\\");
++    sm.ProcessString(L"\x1b]9001;LF;ClaudeCompact;");
++    sm.ProcessString(L"1\x1b\\");
++    sm.ProcessString(L"\x1b]9001;LF;ClaudeCompact;1\x1b\\");
++    sm.ProcessString(L"\x1b]9001;LF;ClaudeCompact;0\x1b\\");
++    VERIFY_IS_TRUE(events == L"110");
++    VERIFY_ARE_EQUAL(gsl::narrow<size_t>(4), term.GetTaskbarState());
++    VERIFY_ARE_EQUAL(gsl::narrow<size_t>(25), term.GetTaskbarProgress());
++}
++
+ void TerminalCoreUnitTests::TerminalApiTest::AgentCompletion()
+ {
+     Terminal term{ Terminal::TestDummyMarker{} };
+diff --git a/src/cascadia/WindowsTerminal/WindowEmperor.cpp b/src/cascadia/WindowsTerminal/WindowEmperor.cpp
+--- a/src/cascadia/WindowsTerminal/WindowEmperor.cpp
++++ b/src/cascadia/WindowsTerminal/WindowEmperor.cpp
+@@ -1029,7 +1029,7 @@
+     }
+     // END Waiting order
+ 
+-    static constexpr wchar_t marker[] = L"Terminal.LF.Waiting.18";
++    static constexpr wchar_t marker[] = L"Terminal.LF.Waiting.19";
+     static constexpr UINT_PTR probeTimer = 0x4c46;
+     static constexpr UINT_PTR retryTimer = 0x4c47;
+ 
+@@ -1066,9 +1066,9 @@
+     const auto& binding = til::at(_bindings, index);
+     const auto exe = wil::QueryFullProcessImageNameW<std::wstring>();
+     constexpr std::wstring_view suffixes[]{
+-        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn18\terminal-1.25.3551.0\WindowsTerminal.exe)",
+-        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn18-dual\Left\WindowsTerminal.exe)",
+-        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn18-dual\Right\WindowsTerminal.exe)"
++        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn19\terminal-1.25.3551.0\WindowsTerminal.exe)",
++        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn19-dual\Left\WindowsTerminal.exe)",
++        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn19-dual\Right\WindowsTerminal.exe)"
+     };
+     for (size_t i = 0; i < std::size(suffixes); ++i)
+     {
+diff --git a/src/terminal/adapter/ITerminalApi.hpp b/src/terminal/adapter/ITerminalApi.hpp
+--- a/src/terminal/adapter/ITerminalApi.hpp
++++ b/src/terminal/adapter/ITerminalApi.hpp
+@@ -68,6 +68,7 @@
+         virtual void WarningBell() = 0;
+         // Only the graphical Terminal has a tab header.
+         virtual void NotifyAgentCompletion() {}
++        virtual void NotifyClaudeCompact(bool /*active*/) {}
+         virtual void SetWindowTitle(const std::wstring_view title) = 0;
+         virtual void UseAlternateScreenBuffer(const TextAttribute& attrs) = 0;
+         virtual void UseMainScreenBuffer() = 0;
+diff --git a/src/terminal/adapter/adaptDispatch.cpp b/src/terminal/adapter/adaptDispatch.cpp
+--- a/src/terminal/adapter/adaptDispatch.cpp
++++ b/src/terminal/adapter/adaptDispatch.cpp
+@@ -3844,6 +3844,11 @@
+ void AdaptDispatch::DoWTAction(const std::wstring_view string)
+ {
+     // A payload-free LF notification. Never interpret titles or 100% progress.
++    if (string == L"LF;ClaudeCompact;1" || string == L"LF;ClaudeCompact;0")
++    {
++        _api.NotifyClaudeCompact(string.back() == L'1');
++        return;
++    }
+     if (string == L"LF;Done")
+     {
+         _api.NotifyAgentCompletion();

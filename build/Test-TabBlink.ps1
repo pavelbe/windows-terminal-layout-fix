@@ -9,6 +9,7 @@ param(
     [switch]$Run,
     [switch]$ProjectTitles,
     [switch]$Completion,
+    [switch]$Compact,
     [switch]$Outline,
     [switch]$Maximized,
     [ValidateSet('dark','light')][string]$Palette,
@@ -24,6 +25,9 @@ if ($Maximized -and (!$Outline -or (!$Palette -and !($Edge -and $Active)))) {
 }
 if ($ProjectTitles -and ($Completion -or $Outline -or $Palette -or $Edge -or $Jump -or $Active)) {
     throw 'Use -ProjectTitles in a separate run.'
+}
+if ($Compact -and (!$Edge -or $Active -or $Completion -or $Jump -or $Palette)) {
+    throw 'Use -Compact with -Edge in a separate run.'
 }
 if ($Active -and $Completion) { throw 'Run -Active and -Completion separately.' }
 if ($Jump -and (!$Edge -or $Active -or $Completion)) { throw 'Use -Jump with -Edge in a separate run.' }
@@ -50,7 +54,7 @@ foreach ($item in $items) {
 }
 $version = (Get-Item -LiteralPath (Join-Path $runtime 'WindowsTerminal.exe')).VersionInfo.ProductVersion
 $softOutline = $version -match '^1\.25\.3551\.0-local-layoutfix-attn(14|15|16)$'
-$curvedEnds = $version -eq '1.25.3551.0-local-layoutfix-attn18'
+$curvedEnds = $version -match '^1\.25\.3551\.0-local-layoutfix-attn(18|19)$'
 $darkOutline = $curvedEnds -or $version -eq '1.25.3551.0-local-layoutfix-attn17'
 if (-not $Run) {
     Write-Output "Verified $($items.Count) files. Use -Run to open a disposable window."
@@ -266,7 +270,7 @@ function Read-TabStrip([int]$expectedSelection = -1, [bool]$zoomed = $Maximized.
                 }
             }
             $green = 0
-            if ($Completion) {
+            if ($Completion -or $Compact) {
                 # Count the badge fill separately from the project background.
                 for ($i = 4; $i -lt 76; $i += 2) {
                     for ($j = 7; $j -lt 26; $j += 2) {
@@ -282,6 +286,25 @@ function Read-TabStrip([int]$expectedSelection = -1, [bool]$zoomed = $Maximized.
                 $sample.red = [int]$bed.R
                 $sample.green = [int]$bed.G
                 $sample.blue = [int]$bed.B
+            }
+            if ($Compact) {
+                # Measure the two outer tips separately. A static cyan dot must fail.
+                $left = 32
+                $right = -1
+                $cyan = 0
+                for ($i = 1; $i -lt 31; $i++) {
+                    for ($j = -6; $j -le 6; $j++) {
+                        $px = $bitmap.GetPixel([int]$x + $i, [int]($y + $r.Height / 2) + $j)
+                        if ($px.B -ge 210 -and $px.G -ge 180 -and $px.R -le 156 -and $px.G -gt $px.R + 55) {
+                            $cyan++
+                            $left = [Math]::Min($i, $left)
+                            $right = [Math]::Max($i, $right)
+                        }
+                    }
+                }
+                $sample.fold = $cyan -ge 10 -and $left -lt 14 -and $right -gt 17
+                $sample.left = $left
+                $sample.right = $right
             }
             if ($Active -and $index -eq 4) { $sample.historyLine = $marker -shr 16 }
             [pscustomobject]$sample
@@ -349,6 +372,19 @@ function Assert-TabPhase($index, $begin, $end, $phase, $mode, $accent = 0xffb300
         $base = '{0:x6}' -f $baseline[$index].rgb
         $colors = ($samples | Group-Object rgb | ForEach-Object { '{0:x6}={1}' -f [int]$_.Name, $_.Count }) -join ','
         throw "Expected $mode for $summary (original=$base measured=$colors)"
+    }
+}
+
+function Assert-Compact($index, $begin, $end, $visible, $reason) {
+    $samples = @($rows | Where-Object { $_.ms -ge $begin -and $_.ms -lt $end } | ForEach-Object { $_.strip[$index] })
+    $count = @($samples | Where-Object fold).Count
+    $widths = @($samples | ForEach-Object { $_.right - $_.left } | Sort-Object -Unique)
+    $delta = $widths[-1] - $widths[0]
+    Write-Output "tab $index $reason arrows=$count/$($samples.Count) span=$($widths -join ',')"
+    if ($samples.Count -lt 5 -or $count -ne ([int]$visible * $samples.Count) -or
+        ($visible -and ($delta -lt 3 -or @($samples.left | Sort-Object -Unique).Count -lt 2 -or
+                        @($samples.right | Sort-Object -Unique).Count -lt 2))) {
+        throw "Unexpected compact signal or motion for $reason"
     }
 }
 
@@ -430,6 +466,7 @@ try {
         [IO.File]::WriteAllText("$root\jump", 'on')
     }
     $settings | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$root\settings\settings.json"
+    if ($Compact) { [IO.File]::WriteAllText("$root\compact", 'on') }
     if ($Completion) { [IO.File]::WriteAllText("$root\completion", 'on') }
     if ($Edge) { [IO.File]::WriteAllText("$root\edge", 'on') }
     if ($Active) { [IO.File]::WriteAllText("$root\active", 'on') }
@@ -496,10 +533,31 @@ $completion = [IO.File]::Exists("$PSScriptRoot\completion")
 $edge = [IO.File]::Exists("$PSScriptRoot\edge")
 $active = [IO.File]::Exists("$PSScriptRoot\active")
 $done = "{0}]9001;LF;Done{1}" -f [char]27, $end
-for ($i = 0; $i -le 40; $i++) {
+$compact = [IO.File]::Exists("$PSScriptRoot\compact")
+$steps = if ($compact) { 68 } else { 40 }
+for ($i = 0; $i -le $steps; $i++) {
     $delay = $epoch + 600 * $i - [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds()
     if ($delay -gt 0) { Start-Sleep -Milliseconds $delay }
     if ([IO.File]::Exists("$PSScriptRoot\stop")) { break }
+    if ($compact) {
+        $prefix = "{0}]9001;LF;ClaudeCompact;" -f [char]27
+        if ($Role -eq 'Regular' -and !$i) {
+            [Console]::Write($prefix + "1;extra$end" + ("{0}]9001;LF;CodexCompact;1{1}" -f [char]27, $end))
+        }
+        # The first tab loses its end. The split's inactive pane owns the lease.
+        if ($Role -ne 'Partner' -and $i -eq 3) { [Console]::Write($prefix + "1$end") }
+        if ($i -eq 13 -and $Role -in 'Regular','Idle') { [Console]::Write($prefix + "0$end") }
+        if ($Role -eq 'Partner') {
+            if ($i -eq 8) { Send-Frame $blue 4 25 }
+            if ($i -eq 14) { Send-Frame $blue 2 50 }
+            if ($i -eq 20) { Send-Frame $blue 1 50 }
+            if ($i -eq 25) { Send-Frame $blue 0 0 }
+            if ($i -eq 26) { [Console]::Write($done) }
+        }
+        if ($Role -eq 'Split' -and $i -eq 17) { [Console]::Write($prefix + "1$end") }
+        if ($Role -eq 'Split' -and $i -eq 31) { [Console]::Write($prefix + "0$end") }
+        continue
+    }
     if ($jump) {
         # The unpinned split is inactive. Keep the legacy marker steady
         # through the jump, then alternate it with the pane's project color.
@@ -693,12 +751,13 @@ for ($i = 0; $i -le 40; $i++) {
     [IO.File]::WriteAllText("$root\go", "$epoch")
     [IO.File]::Move("$root\go", "$root\start")
     $phase = 0
-    $duration = if ($Jump) { 10100 } elseif ($Active) { 15500 } elseif ($Completion -and $Edge) { 17500 } elseif ($Completion) { 12500 } else { 23000 }
-    $visits = if ($Jump) { 1 } elseif ($Active) { 0 } elseif ($Completion) { 1 } else { 3 }
+    $duration = if ($Compact) { 39800 } elseif ($Jump) { 10100 } elseif ($Active) { 15500 } elseif ($Completion -and $Edge) { 17500 } elseif ($Completion) { 12500 } else { 23000 }
+    $visits = if ($Compact) { 0 } elseif ($Jump) { 1 } elseif ($Active) { 0 } elseif ($Completion) { 1 } else { 3 }
     $rows = while ($true) {
         $ms = [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds() - $epoch
         if ($ms -gt $duration) { break }
         if ($child.HasExited) { throw 'Unexpected early exit.' }
+        if ($Compact -and !$tabs[3].GetCurrentPattern($pattern).Current.IsSelected) { throw 'Compact stole selection.' }
         $verifyIndex = if ($Active) { 3 } else { -1 }
         if ($Jump -and $phase -eq 0 -and $ms -ge 2600) {
             if ($child.Path -ine $exe) { throw 'Unexpected recipient.' }
@@ -733,6 +792,28 @@ for ($i = 0; $i -le 40; $i++) {
     if ($Outline) {
         if ($phase -ne $visits) { throw 'Missing selection changes.' }
         Write-Output "PASS selected tab outline (selection changes=$phase)"
+    }
+    if ($Compact) {
+        foreach ($index in 0..3) {
+            if (@($rows | Where-Object { $_.strip[$index].rgb -ne $baseline[$index].rgb }).Count) {
+                throw "Compact changed project color on tab $index"
+            }
+            Assert-Compact $index 250 1550 $false baseline
+            Assert-Compact $index 2350 4500 $true first
+        }
+        Assert-Compact 0 32100 36300 $true before-expiry
+        Assert-Compact 0 37500 39700 $false expired
+        foreach ($index in 1,3) { Assert-Compact $index 8450 11000 $false ended }
+        Assert-Compact 2 5500 11500 $false waiting
+        Assert-TabPhase 2 5400 8200 question blink
+        Assert-TabPhase 2 9000 11700 error blink 0xff3b30
+        Assert-Compact 2 12600 14800 $true over-work
+        Assert-Compact 2 16100 18400 $true over-completion
+        Assert-Badge 2 16100 18400 $false deferred
+        Assert-Badge 2 19400 21800 $true restored
+        Assert-Compact 2 19400 21800 $false ended
+        Write-Output 'PASS Windows Claude compaction, motion, priority, split, selection and expiry'
+        return
     }
     if ($Jump) {
         foreach ($part in @(@(3300,5100,'steady'), @(5600,8100,'alternating'), @(9100,10000,'cleared'))) {

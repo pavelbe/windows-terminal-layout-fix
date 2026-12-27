@@ -141,6 +141,10 @@ namespace til {
 }
 std::wstring hint()
 ''' + section(tab[tab.index('hstring Tab::_WaitingHint() const'):], '{', '    // Method Description:') + r'''
+PaneSignal::Clock::time_point compactUntil{};
+void _SetCompactUntil(PaneSignal::Clock::time_point value) { compactUntil = value; }
+bool hidden = false;
+void HideIcon(bool value) { hidden = value; }
 bool visible = false;
 void _SetCompletionVisible(bool value) { visible = value; }
 auto update(Root* _rootPane, Waiting& _waitingPanes, Frames& _steadyFrames, bool _attentionSeen = false) {
@@ -215,6 +219,37 @@ int main() {
     check(visible, "deferred completion appears as soon as the neighbour is idle");
     update(nullptr, waiting);
     check(!visible, "detached content cannot leave a badge");
+    first.SetCompact(true);
+    check(update(&root, waiting) == std::pair{false, false} && !visible && hidden && second.completed &&
+          compactUntil > PaneSignal::Clock::now() && hint().empty(), "compact masks sibling completion without asking for input");
+    const auto oldExpiry = compactUntil;
+    first.compactUntil -= std::chrono::seconds{12};
+    first.SetCompact(true);
+    update(&root, waiting);
+    check(compactUntil >= oldExpiry, "repeated compact renews the lease");
+    root.panes[0].state = 4;
+    check(update(&root, waiting).first && waiting.size() == 1 && compactUntil == first.compactUntil,
+          "question retains priority during compact");
+    root.panes[0].state = 2;
+    check(update(&root, waiting).second, "error during compact");
+    root.panes[0].state = 1;
+    update(&root, waiting);
+    check(waiting.empty() && compactUntil == first.compactUntil && !visible, "work preserves compaction");
+    root.panes[0].state = 0;
+    second.completed = true;
+    first.SetCompact(false);
+    update(&root, waiting);
+    check(visible && !hidden && compactUntil == PaneSignal::Clock::time_point{}, "end restores deferred sibling completion");
+    second.SetCompact(true);
+    first.SetCompact(true);
+    first.SetCompact(false);
+    update(&root, waiting);
+    check(!second.completed && compactUntil == second.compactUntil, "independent pane lease, clears own old completion");
+    update(nullptr, waiting);
+    check(compactUntil == PaneSignal::Clock::time_point{}, "detach clears compact");
+    second.compactUntil -= std::chrono::seconds{36};
+    update(&root, waiting);
+    check(compactUntil == PaneSignal::Clock::time_point{} && !visible, "lost end expires without false completion");
     // The watcher alternates color and advances the same paused ring. A visit
     // freezes the color only. The first off phase after that is a reminder.
     Frames frames;
