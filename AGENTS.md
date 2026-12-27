@@ -20,14 +20,18 @@ HCA owns `wt` and AI commands; read the
   daily candidate is `lf-menu3` with the three menu patches. Read README.md for
   the runtime and patch order. Source identity and original hashes in
   build/original-build-receipt.json are historical; do not overwrite them.
-- The build recipe pins `lf-attn18` on `v1.25.3551.0` with numbered patches
-  01–33 and the square icon. Read docs/attn-dim-20261227.md for evidence
+- The build recipe pins `lf-attn19` on `v1.25.3551.0` with numbered patches
+  01–34 and the square icon. Read docs/attn-compact-20261227.md for evidence
   and pending manual acceptance. Keep earlier candidate records historical.
   Run build/Test-PatchChain.py against the pinned tag before rebuilding.
   For attention changes check both ordinary and `--tabColor` tabs, including
   a repeat reminder after a visit. Run build/Test-TabBlink.ps1 with
   -Run -Outline -Edge, then add -Active, -Completion and -Jump separately to check
   the selected tab pulse, notification priority and split pane colors.
+  Run -Run -Edge -Compact separately with Windows animations on. Check
+  both arrows, end, expiry, priority and focus. Keep the offline example
+  in docs/Terminal-LF-Claude-compact.html. Keep the sender in the Claude
+  repository and preserve the independent waiting and completion protocols.
   Check both themes at 100% scaling in separate runs with
   -Run -Outline -Palette dark and -Run -Outline -Palette light.
   Repeat both -Palette runs and the -Active run with -Maximized.
@@ -38,7 +42,7 @@ HCA owns `wt` and AI commands; read the
   the prepared native files. Run build/Test-SelectedOutline.py and
   build/Test-WaitingGroup.py too, then
   build/Test-WaitingWindows.ps1 against a pinned disposable trio. Keep
-  production paths and the group marker in sync when porting patches 28–33.
+  production paths and the group marker in sync when porting patches 28–34.
   Run build/Test-ProjectTabs.py against the prepared source and
   build/Test-TabBlink.ps1 -Run -ProjectTitles on the pinned candidate.
   Keep docs/Terminal-LF-project-tabs.html synthetic. Check the header,

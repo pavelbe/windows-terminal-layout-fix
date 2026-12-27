@@ -80,6 +80,12 @@ thin dark line that curves outward at the bottom. Inactive backgrounds
 are 20% darker. The selected color stays at full strength.
 [Compare the styles offline](docs/Terminal-LF-active-tab.html)
 or see the [Attn18 shortcuts](docs/attn-dim-20261227.md#shortcuts).
+[lf-attn19](docs/attn-compact-20261227.md) shows two light blue arrows
+while Claude compacts context in any pane. Questions and errors take
+priority. This requires a compatible sender in the Claude session.
+[Try the offline demo](docs/Terminal-LF-Claude-compact.html) or see the
+[Attn19 shortcuts](docs/attn-compact-20261227.md#shortcuts).
+
 Each generation searches only its own three paths. Elevated windows and
 unrelated copies are excluded. If an earlier build owns the key, use
 **Ctrl+Shift+J** within the new window until the old holder exits.
@@ -622,7 +628,7 @@ Save work and finish agents first. Panes/output restore; live programs do not.
 - Published `layout-fix.2` base: [v1.25.1912.0](https://github.com/microsoft/terminal/tree/v1.25.1912.0),
   `1cea42d433253d95c4487a3037db48197b5e72f4`.
 - Published `layout-fix.3` base: `v1.25.2733.0`, `dc8ae365847d41f62d1ebca93815bb00959bc12f`.
-- Current `lf-attn18` recipe uses `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
+- Current `lf-attn19` recipe uses `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
 - Original local patch commit: `a34eea7b524f7516c68014a14bb94e215520e0fc`.
 - [Full patch](patches/layout-fix.patch) changes three files: `TerminalPage.cpp`,
   `TerminalPage.h`, `TermControl.cpp`.
@@ -648,7 +654,7 @@ For attention builds use the newer base and numbered patches up to 19
 for `lf-attn5`, 20 for `lf-attn6`, 22 for `lf-attn8`, 23 for `lf-attn9`,
 24 for `lf-attn10`, 25 for `lf-attn11`, 27 for `lf-attn12`, 28 for `lf-attn13`,
 29 for `lf-attn14`, 30 for `lf-attn15`, 31 for `lf-attn16`, 32 for the intermediate
-`lf-attn17` build and 33 for `lf-attn18`.
+`lf-attn17` build, 33 for `lf-attn18` and 34 for `lf-attn19`.
 Include the reviewed square icon for branded
 builds. See [UPDATING.md](UPDATING.md) for the exact order and checks.
 

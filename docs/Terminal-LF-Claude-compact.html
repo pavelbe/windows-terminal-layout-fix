@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Сжатие Claude · Terminal LF — макет</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--text:#f2f5fa;--muted:#a9b5c5;--line:#303640;--sky:#86dcff;--mono:Consolas,'Liberation Mono',monospace}
+body{margin:0;background:radial-gradient(ellipse at 42% 0,#1a2934,transparent 58%),#101317;min-height:100vh;color:var(--text);font:16px/1.5 "Segoe UI",Arial,sans-serif}
+main{width:min(1060px,93%);margin:auto;padding:clamp(18px,5vh,60px) 0}
+header,.brand,.controls,.foot,.line,.row,.pill,.box,.strip,.tabs,.tab,.feedback,.actions{display:flex;align-items:center}
+header,.foot,.line{justify-content:space-between}
+.brand{gap:10px;font-weight:650;font-size:14px;letter-spacing:.01em}
+.brand small{color:var(--muted);font-weight:400;border-left:1px solid #536274;padding-left:10px;font-size:13px}
+.logo{display:grid;place-items:center;width:25px;height:24px;border-radius:5px;background:linear-gradient(140deg,#404750 58%,#15b9b6 59%);font:700 15px var(--mono)}
+button{cursor:pointer;background:transparent;color:inherit;font:inherit;border:0;padding:0;line-height:1.35}
+button:focus-visible{outline:2px solid var(--sky);outline-offset:3px}
+.actions{gap:18px}.actions button{font-size:14px;color:#c1ceda;padding:6px 0}
+.actions button:hover{color:white;text-decoration:underline}
+h1{font-size:clamp(27px,4vw,40px);line-height:1.16;letter-spacing:-.035em;font-weight:650;margin:clamp(20px,4vh,42px) 0 8px}
+p{margin:0;color:var(--muted)}
+.window{border-radius:11px;background:#0c0c0c;box-shadow:0 12px 40px #0004;border:1px solid #46494d;margin:24px 0 0}
+.strip{background:#282828;padding:7px 8px 0;border-radius:10px 10px 0 0;gap:12px}
+.tabs{align-items:flex-end;flex:1;min-width:0}
+.tab{isolation:isolate;position:relative;flex:1;min-width:0;font:12px "Segoe UI",sans-serif;height:29px;gap:4px;padding-right:10px;border-radius:6px 6px 0 0;background:color-mix(in srgb,var(--fill) 24%,#1d1d1d);color:white;overflow:hidden}
+.tab[aria-pressed=true]{height:32px;border-radius:8px 8px 0 0;background:var(--fill);color:var(--ink,#0b0d12);box-shadow:inset 1px 1px #0b0d1299,inset -1px 0 #0b0d1299;z-index:1;overflow:visible}
+.tab[aria-pressed=true]::before,.tab[aria-pressed=true]::after{content:'';position:absolute;bottom:0;width:4px;height:4px;background:radial-gradient(circle at 0 0,transparent 3px,#0b0d1299 3.5px,var(--fill) 4px);right:100%}
+.tab[aria-pressed=true]::after{left:100%;transform:scaleX(-1)}
+.tab:hover{filter:brightness(1.16)}.tab:focus-visible,.pane:focus-visible{outline-offset:-3px;outline-color:#fff;z-index:2}
+.name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;flex:1}.x{font:16px Arial;opacity:.85}
+.slot{position:relative;display:grid;place-items:center;flex:none;width:30px;height:calc(100% - 2px);border-radius:7px 0 0 0}
+.shell{color:white;background:#e95420;border-radius:3px;width:16px;font:bold 11px/16px var(--mono);letter-spacing:-1px}
+.chrome{white-space:pre;font:16px "Segoe UI";color:#ccc;padding:0 6px 5px 0;letter-spacing:1px}
+.symbol{position:relative;display:inline-grid;place-items:center;flex:none;width:22px;height:20px;font:bold 15px/1 "Segoe UI",sans-serif;vertical-align:middle}
+.fold{border-radius:6px;color:#81e1ff;background:#052639;box-shadow:inset 0 0 0 1px #7ddcff55}
+.fold svg{width:100%;height:100%;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.fold path{animation:inward 1.65s ease-in-out infinite;--in:2px}
+.fold path+path{--in:-2px}
+@keyframes inward{0%,100%{transform:translateX(0)}48%,60%{transform:translateX(var(--in))}}
+.ask,.fail{color:#241502;width:17px;height:17px;border-radius:50%;background:#ffbb35}
+.fail{color:#fff;background:#d63942;border-radius:4px}
+.work{width:15px;height:15px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:turn 1.35s linear infinite}
+.done{border-radius:50%;width:17px;height:17px;color:#042315;background:#71e9a1}
+@keyframes turn{to{transform:rotate(360deg)}}
+.slot.alert::before{content:'';position:absolute;inset:0;border-radius:inherit;background:var(--glow)}
+.slot.alert.pulse::before{animation:pulse 1.8s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.08}50%{opacity:1}}
+body.paused *,body.paused *::before{animation-play-state:paused!important}
+@media (prefers-reduced-motion:reduce){*,*::before{animation:none!important}}
+</style>
+<style>
+[hidden]{display:none!important}
+.screen{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));min-height:180px;border-radius:0 0 10px 10px;overflow:hidden}
+.pane{display:flex;flex-direction:column;align-items:stretch;justify-content:center;text-align:left;padding:22px;gap:14px;font:14px/1.45 var(--mono);color:#e4e6eb;overflow-wrap:anywhere;min-width:0}
+.pane+.pane{border-left:2px solid #444}
+.pane[aria-pressed=true]{background:#101112;box-shadow:inset 0 -2px #52cab9}
+.pane:hover{background:#16191a}
+.line{gap:8px;font-size:13px}.line b{font-weight:600;color:#f8ac86}#codex .line b{color:#a8c5ff}
+.line small{font-size:12px;color:#99a6b0}.pane[aria-pressed=true] small{color:#81daca}
+.sub{color:#999fa8;font-size:13px}
+.row{gap:10px}
+.row:before{content:'›';font-weight:bold;font-size:18px;color:#80d2bf}
+.cursor{width:7px;height:15px;background:#d4d7da;display:inline-block}
+.pane[aria-pressed=false] .cursor{visibility:hidden}
+.feedback{gap:15px;padding:17px 0 21px;border-bottom:1px solid var(--line);margin-bottom:20px;min-height:92px}
+#sample{display:grid;place-items:center;min-width:52px;height:48px}
+#sample .symbol{transform:scale(2)}
+#sample .work{width:30px;height:30px;border-width:4px;transform:none}
+.feedback p{font-size:14px;margin-top:3px}
+.controls{flex-direction:column;gap:13px;align-items:stretch}
+.box{gap:8px;flex-wrap:wrap}
+.box b{font-size:15px;width:86px;font-weight:600}
+.pill{display:inline-flex;padding:8px 14px;border:1px solid #3c4653;background:#1a2027;border-radius:8px;font-size:14px;color:#c9d2dc;min-height:40px}
+.pill:hover{background:#283541}
+.pill[aria-pressed=true]{color:#aeeaff;border-color:#629dbc;background:#163343;box-shadow:inset 0 0 0 1px #629dbc25}
+.foot{border-top:1px solid var(--line);margin-top:24px;padding-top:15px;color:var(--muted);gap:14px;flex-wrap:wrap;font-size:13px}
+@media(max-width:850px){.chrome,.tab:nth-child(n+5){display:none}.box b{width:100%}.pane{padding:16px}.actions{gap:12px}.tab{padding-right:7px;gap:0}}
+@media(max-width:720px){.pane+.pane{border-left:0;border-top:1px solid #444}.pane{gap:5px}.screen{grid-template-columns:1fr}.tab:nth-child(n+4){display:none}.x{display:none}.brand small{display:none}.window{margin-top:16px}.pill{padding:6px 10px}.feedback{gap:8px}.box{gap:6px}.foot{gap:5px}.actions button{font-size:13px}}
+@media(max-width:460px){.tab:nth-child(n+3){display:none}.intro{font-size:14px}.pane{font-size:13px}.line{font-size:12px}.actions{gap:10px}.brand{gap:6px}.feedback p{font-size:13px}}
+</style>
+<main>
+<header>
+  <div class="brand"><span class="logo" aria-hidden="true">›_</span> Terminal LF <small>Интерактивный макет</small></div>
+  <div class="actions"><button id="pause">Ⅱ Пауза</button><button id="reset">↺ Сброс</button></div>
+</header>
+<h1>Как заметить сжатие Claude</h1>
+<p class="intro">Следите за значком на вкладке <strong>atlas</strong>. Выберите другую вкладку или панель, пока стрелки движутся.</p>
+<div class="window">
+  <div class="strip">
+    <div class="tabs" role="group" aria-label="Вкладки Terminal" id="tabs"></div>
+    <div class="chrome" aria-hidden="true">+  ˅      –    □    ×</div>
+  </div>
+  <div class="screen" id="split">
+    <button class="pane" id="claude">
+      <span class="line"><b>✳ Claude Code</b><small></small></span>
+      <span class="sub">~/Projects/atlas</span>
+      <span id="cline"></span>
+      <span class="row"><i class="cursor"></i></span>
+    </button>
+    <button class="pane" id="codex">
+      <span class="line"><b>›_ Codex</b><small></small></span>
+      <span class="sub">~/Projects/atlas</span>
+      <span id="xline"></span>
+      <span class="row"><i class="cursor"></i></span>
+    </button>
+  </div>
+  <div class="screen" id="other" hidden>
+    <div class="pane"><span class="sub" id="path"></span>
+    <span>Рабочий терминал</span>
+    <span class="row"><i class="cursor"></i></span></div>
+  </div>
+</div>
+<div class="feedback" aria-live="polite" aria-atomic="true">
+ <div id="sample" aria-hidden="true"></div>
+ <div><strong id="meaning"></strong><p id="reason"></p></div>
+</div>
+<div class="controls">
+  <div class="box" id="c" role="group" aria-label="Состояние Claude"><b>Claude</b></div>
+  <div class="box" id="x" role="group" aria-label="Состояние Codex"><b>Codex</b></div>
+</div>
+<footer class="foot">
+ <span>Макет · Только примеры, без звука и подключения к сессиям.</span>
+ <span>Стрелки видны только при сжатии Claude.</span>
+</footer>
+</main>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const base={c:'fold', x:'work', tab:0, focus:'codex', paused:false};
+let s={...base};
+const projects=[['atlas','#129a8c'],['atlas-site','#ffcb47'],['meridian','#94abfd'],['solstice','#ed916e'],['desk','#489cd9'],['docs','#ce9ce0']];
+const options={
+ c:{ready:['Пора сжать','Можно сжать контекст.'],fold:['Сжимает','Сжимаю контекст…'],cancel:['Отложил','Сжатие отложено. В строке есть текст.'],resume:['Сжал','Контекст сжат. Продолжаю работу.'],done:['Готово','Задача выполнена.']},
+ x:{off:['Без Codex',''],work:['Работает','Проверяю изменения…'],fold:['Сжимает','Сжимаю контекст…'],ask:['Вопрос','Применить изменения?  [Да / Нет]'],fail:['Ошибка','Не удалось завершить проверку.'],done:['Сделал','Задача выполнена.']}
+};
+const icon={
+ fold:'<svg viewBox="0 0 22 20" aria-hidden="true"><path d="M1.5 10H7 M3.5 6.5 7 10 3.5 13.5"/><path d="M20.5 10H15 M18.5 6.5 15 10 18.5 13.5"/></svg>',
+ work:'',ask:'?',fail:'!',done:'✓',normal:'›_'
+};
+const names={fold:'Claude сжимает контекст',work:'Идёт работа',ask:'Codex ждёт ответа',fail:'Ошибка Codex',done:'Работа завершена',normal:'Нет активной операции'};
+function pressed(el,value){el.setAttribute('aria-pressed',String(value))}
+for(const [i,[name,fill]] of projects.entries()){
+ const button=document.createElement('button');
+ button.className='tab';
+ button.style.setProperty('--fill',fill);
+ button.innerHTML='<span class="slot" aria-hidden="true"><span class="shell">›_</span></span><span class="name"></span><span class="x" aria-hidden="true">×</span>';
+ button.querySelector('.name').textContent=name;
+ button.onclick=()=>{s.tab=i;render()};
+ byId('tabs').append(button);
+}
+for(const agent of ['c','x']){
+ for(const [key,[label]] of Object.entries(options[agent])){
+   const button=document.createElement('button');
+   button.textContent=label;
+   button.className='pill';
+   button.dataset.key=key;
+   button.onclick=()=>{
+     s[agent]=key;
+     if(s.x==='off')s.focus='claude';
+     render();
+   };
+   byId(agent).append(button);
+ }
+}
+function signal(){
+ if(s.x==='fail'||s.x==='ask')return s.x;
+ if(s.c==='fold')return 'fold';
+ if(s.x==='fold'||s.x==='work'||s.c==='resume')return 'work';
+ return s.c==='done'||s.x==='done'?'done':'normal';
+}
+function describe(kind){
+ if(kind==='ask'||kind==='fail'){
+  const hold=s.c==='fold'?' Если Claude ещё сжимает контекст, стрелки вернутся.':'';
+  return 'Этот сигнал важнее. Переключите Codex на «Работает».'+hold;
+ }
+ if(kind==='fold'){
+  if(s.tab!==0)return 'Стрелки остались на фоновой вкладке atlas. Вернитесь на неё, чтобы увидеть панели.';
+  if(s.x==='off')return 'В одной панели стрелки заменяют значок терминала. Цвет проекта сохраняется.';
+  return (s.focus==='codex'?'Выбрана панель Codex. ':'Выбрана панель Claude. ')+'Стрелки видны, пока Claude сжимает контекст. Нажмите «Вопрос» у Codex.';
+ }
+ if(s.x==='fold')return 'Сжатие Codex выглядит как обычная работа. Голубых стрелок нет.';
+ if(s.c==='resume')return 'Стрелки исчезли. Claude продолжил работу, поэтому галочка пока не нужна.';
+ if(s.c==='ready')return 'Фраза «Пора сжать контекст» сама по себе не запускает стрелки.';
+ if(s.c==='cancel')return 'Запуск отложен из-за ввода. Стрелки не появляются.';
+ if(kind==='work')return 'Пока Codex занят, на вкладке остаётся обычное кольцо.';
+ return 'Галочка появляется после сообщения о готовности, когда обе панели свободны.';
+}
+function draw(el,kind){
+ const mark=document.createElement('span');
+ mark.className=kind==='normal'?'shell':'symbol '+kind;
+ mark.innerHTML=icon[kind];
+ el.replaceChildren(mark);
+}
+function render(){
+ const kind=signal();
+ const isAlert=kind==='ask'||kind==='fail';
+ const label=names[kind];
+ const active=s.tab===0;
+ document.body.classList.toggle('paused',s.paused);
+ byId('pause').hidden=reduced.matches;
+ byId('pause').textContent=s.paused?'▷ Продолжить':'Ⅱ Пауза';
+ for(const [i,el] of [...byId('tabs').children].entries()){
+   pressed(el,s.tab===i);
+   el.title=projects[i][0]+(i===0?' — '+label:'');
+   el.setAttribute('aria-label',el.title);
+ }
+ const slot=document.querySelector('.slot');
+ slot.classList.toggle('alert',isAlert);
+ slot.classList.toggle('pulse',isAlert&&(!active||s.focus!=='codex'));
+ slot.style.setProperty('--glow',kind==='fail'?'#ff5252':'#ffb42c');
+ if(slot.dataset.kind!==kind){
+   slot.dataset.kind=kind;
+   draw(slot,kind);
+   draw(byId('sample'),kind);
+ }
+ byId('meaning').textContent='atlas · '+label;
+ byId('reason').textContent=describe(kind);
+ byId('split').hidden=!active;
+ byId('other').hidden=active;
+ byId('path').textContent='~/Projects/'+projects[s.tab][0];
+ byId('codex').hidden=s.x==='off';
+ for(const [a,id] of [['c','claude'],['x','codex']]){
+   const selected=s.focus===id;
+   const panel=byId(id);
+   pressed(panel,selected);
+   panel.querySelector('small').textContent=selected?'Выбрана':'Выбрать';
+   byId(a+'line').textContent=options[a][s[a]][1];
+   for(const btn of byId(a).querySelectorAll('button'))pressed(btn,s[a]===btn.dataset.key);
+ }
+}
+for(const pane of ['claude','codex'])byId(pane).onclick=()=>{s.focus=pane;render()};
+byId('reset').onclick=()=>{s={...base};render();for(const a of document.getAnimations())a.currentTime=0};
+byId('pause').onclick=()=>{s.paused=!s.paused;render()};
+reduced.addEventListener('change',()=>{s.paused=false;render()});
+render();
+</script>
+</html>
