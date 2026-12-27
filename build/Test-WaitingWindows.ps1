@@ -29,6 +29,11 @@ foreach ($item in $items) {
         throw "Unexpected runtime bytes in $relative"
     }
 }
+$version = (Get-Item -LiteralPath (Join-Path $runtime 'WindowsTerminal.exe')).VersionInfo.ProductVersion
+if ($version -notmatch '^1\.25\.3551\.0-local-layoutfix-attn(13|14)$') {
+    throw "No waiting group fixture for $version."
+}
+$generation = $Matches[1]
 if (-not $Run) {
     Write-Output "Verified $($items.Count) files. Use -Run to open disposable windows."
     exit 0
@@ -41,6 +46,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 public static class LFGroup {
+    public static string Marker;
     delegate bool Visitor(IntPtr w, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumWindows(Visitor cb, IntPtr data);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
@@ -63,7 +69,7 @@ public static class LFGroup {
     }
     public static long Mark(IntPtr w,uint pid) {
         Check(w,pid);
-        return (long)GetProp(w,"Terminal.LF.Waiting.13");
+        return (long)GetProp(w,Marker);
     }
     public static string Title(IntPtr w,uint pid) {
         Check(w,pid);
@@ -137,9 +143,10 @@ public static class LFGroup {
 }
 '@
 Add-Type -AssemblyName System.Windows.Forms
+[LFGroup]::Marker = "Terminal.LF.Waiting.$generation"
 $oldDpi = [LFGroup]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $root = Join-Path ([IO.Path]::GetTempPath()) ('lf-wait-' + [guid]::NewGuid().ToString('N'))
-$stem = Join-Path $root 'WT-Layout-Fix-1.25.3551.0-lf-attn13'
+$stem = Join-Path $root "WT-Layout-Fix-1.25.3551.0-lf-attn$generation"
 $dirs = @{ A="$stem\terminal-1.25.3551.0"; B="$stem-dual\Left"; C="$stem-dual\Right"; D="$root\outside" }
 $clients = @{}
 $controllers = @{}
@@ -196,13 +203,18 @@ function Assert-Front([string]$Pane) {
     try {
         Wait-For { [LFGroup]::GetForegroundWindow() -eq $handle -and [LFGroup]::Title($handle,$id).Contains("LF-$Pane") } $Pane 1800
     } catch {
+        # Report only fixture titles. A timeout with another app in front
+        # cannot establish which test pane the shortcut selected.
+        $front = [LFGroup]::GetForegroundWindow()
+        $actual = 'outside the test windows'
         foreach ($key in $windows.Keys) {
-            if ([LFGroup]::GetForegroundWindow() -eq $windows[$key]) {
+            if ($front -eq $windows[$key]) {
                 $activeId = Get-ClientId $key.Substring(0,1)
-                Write-Output "Expected $Pane, found $([LFGroup]::Title($windows[$key],$activeId))"
+                $actual = [LFGroup]::Title($front,$activeId)
                 break
             }
         }
+        Write-Output "Expected $Pane, foreground was $actual"
         throw
     }
 }

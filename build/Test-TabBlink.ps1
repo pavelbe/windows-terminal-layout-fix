@@ -9,6 +9,7 @@ param(
     [switch]$Run,
     [switch]$Completion,
     [switch]$Outline,
+    [ValidateSet('dark','light')][string]$Palette,
     [switch]$Edge,
     [switch]$Jump,
     [switch]$Active
@@ -18,6 +19,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($Active -and $Completion) { throw 'Run -Active and -Completion separately.' }
 if ($Jump -and (!$Edge -or $Active -or $Completion)) { throw 'Use -Jump with -Edge in a separate run.' }
+if ($Palette -and (!$Outline -or $Active -or $Completion -or $Jump -or $Edge)) {
+    throw 'Use -Palette with -Outline in a separate run.'
+}
 if (-not $IsWindows) { throw 'Use an interactive Windows desktop.' }
 $base = [IO.Path]::GetFullPath($PackageDirectory)
 if ($base -notmatch '^[A-Za-z]:\\') { throw 'Use a local candidate.' }
@@ -36,6 +40,8 @@ foreach ($item in $items) {
         throw "Unexpected runtime bytes in $relative"
     }
 }
+$version = (Get-Item -LiteralPath (Join-Path $runtime 'WindowsTerminal.exe')).VersionInfo.ProductVersion
+$softOutline = $version -eq '1.25.3551.0-local-layoutfix-attn14'
 if (-not $Run) {
     Write-Output "Verified $($items.Count) files. Use -Run to open a disposable window."
     exit 0
@@ -99,6 +105,25 @@ public static class TabProbe {
 '@
 
 function Test-DoubleEdge($bitmap, [int]$x, [int]$y, [int]$dx, [int]$dy, [int]$depth) {
+    if ($softOutline) {
+        # At 100% scaling UIA includes four pixels of flare on either side.
+        # Check each stroke against the adjacent fill. WinUI shades the top
+        # pixel before the white stroke is composited over it.
+        $inset = if ($dx) { 4 } else { 0 }
+        $x += $inset * $dx
+        $light = $bitmap.GetPixel($x, $y)
+        $dark = $bitmap.GetPixel($x + $dx, $y + $dy)
+        $fill = $bitmap.GetPixel($x + 2 * $dx, $y + 2 * $dy)
+        $shade = if ($dy -eq 1) { 12 } else { 2 }
+        $inner = @{ R = 11; G = 13; B = 18 }
+        foreach ($channel in 'R','G','B') {
+            $base = 0.4 * $fill.$channel
+            $whiteDelta = $base + 153 - $light.$channel
+            if ($whiteDelta -lt -2 -or $whiteDelta -gt $shade -or
+                [Math]::Abs($base + 0.6 * $inner[$channel] - $dark.$channel) -gt 2) { return $false }
+        }
+        return $true
+    }
     # Scan from outside in. UI Automation bounds include the native tab flares.
     $previous = -1
     for ($i = 0; $i -lt $depth; $i++) {
@@ -290,6 +315,7 @@ try {
             closeOnExit = 'always'
         }) }
     }
+    if ($Palette) { $settings.themes[0].window.applicationTheme = $Palette }
     if ($Jump) {
         $settings.actions = @(@{ id='User.ShowWaitingPane'; command=@{
             action='globalSummon'; desktop='any'; monitor='any'; toggleVisibility=$false; waitingPane=$true
@@ -397,6 +423,10 @@ for ($i = 0; $i -le 40; $i++) {
     $exe = Join-Path $root 'WindowsTerminal.exe'
     $roles = 'Pinned','Regular','Split','Partner','Idle'
     if ($Active) { $roles[4] = 'Active' }
+    if ($Palette) {
+        $colors = [ordered]@{ Pinned = '0D9488'; Regular = '25262A'; Pale = 'E8F1FB'; Idle = 'FFCA45' }
+        $roles = @($colors.Keys)
+    }
     $commands = foreach ($role in $roles) {
         $verb = switch ($role) {
             'Pinned' { 'new-tab --tabColor "#3366CC"' }
@@ -405,6 +435,7 @@ for ($i = 0; $i -le 40; $i++) {
             'Partner' { 'split-pane -V' }
             default { 'new-tab' }
         }
+        if ($Palette) { $verb = 'new-tab --tabColor "#{0}"' -f $colors[$role] }
         '{0} --title LF-{1} --suppressApplicationTitle "{2}\pwsh.exe" -NoLogo -NoProfile -NonInteractive -File "{3}\send.ps1" {1}' -f $verb, $role, $PSHOME, $root
     }
     $target = if ($Completion) { 'LF-Completion' } else { 'new' }
@@ -429,6 +460,24 @@ for ($i = 0; $i -le 40; $i++) {
         throw 'Expected four tabs with the last one selected.'
     }
     Start-Sleep -Milliseconds 400
+    if ($Palette) {
+        # Move off the initial tab first. Selecting it twice can superimpose
+        # the keyboard focus rectangle over the outline under test.
+        foreach ($index in 0..3) {
+            $null = [TabProbe]::Bounds($handle, $child.Id)
+            $selection = $tabs[$index].GetCurrentPattern($pattern)
+            $selection.Select()
+            Start-Sleep -Milliseconds 240
+            if (!$selection.Current.IsSelected) { throw 'Palette selection failed.' }
+            $strip = @(Read-TabStrip $index)
+            $expected = $colors[$index]
+            if ($strip[$index].rgb -ne [Convert]::ToInt32($expected, 16)) {
+                throw ('Expected #{0} fill, got #{1:X6}' -f $expected,$strip[$index].rgb)
+            }
+            Write-Output "PASS $Palette selected outline on #$expected"
+        }
+        return
+    }
     $baseline = @(Read-TabStrip 3)
     if ($Active) {
         [TabProbe]::ScrollHistory($handle, $child.Id)
