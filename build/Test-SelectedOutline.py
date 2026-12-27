@@ -25,9 +25,23 @@ def main():
     args = parser.parse_args()
     app = ET.parse(args.source / "src/cascadia/TerminalApp/App.xaml")
     template = resource(app, "DataTemplate", "LFSelectedTabOutline")
-    outer, inner = template.findall(".//{*}Border")
+    frame = template.find("{*}Border")
+    expect(frame.get("IsHitTestVisible"), "False", "input passthrough")
+    expect(frame.get("{http://schemas.microsoft.com/winfx/2006/xaml}Name"), "LFSelectedTabFrame", "frame")
+    grid = frame.find("{*}Grid")
+    if grid is None:
+        raise SystemExit("Missing selected tab flares")
+    expect(grid.get("Margin"), "-4,0,-4,0", "extend over native flares")
+    outer, inner = grid.findall(".//{*}Border")
+    expect(outer.get("Margin"), "{ThemeResource LFSelectedTabStrokeMargin}", "straight segment")
     expect(outer.find("{*}Border"), inner, "nested strokes")
-    expect(outer.get("IsHitTestVisible"), "False", "input passthrough")
+    paths = grid.findall("{*}Path")
+    expect(len(paths), 2, "bottom corners")
+    for path, edge in zip(paths, ("Left", "Right")):
+        expect(path.get("HorizontalAlignment"), edge, "flare side")
+        expect(path.get("VerticalAlignment"), "Bottom", "flare alignment")
+        expect((path.get("Width"), path.get("Height")), ("5", "4"), "flare bounds")
+        expect(path.get("Fill"), "{ThemeResource LFSelectedTabFlareBrush}", "flare brush")
     for border, side in ((outer, "Outer"), (inner, "Inner")):
         expect(border.get("Opacity", "1"), "1", side)
         expect(border.get("BorderBrush"), "{ThemeResource LFSelectedTab" + side + "Brush}", side)
@@ -40,7 +54,10 @@ def main():
         hc = theme == "HighContrast"
         outer_color = "{StaticResource SystemColorWindowTextColor}" if hc else "#990B0D12"
         inner_color = "{StaticResource SystemColorWindowColor}" if hc else "#00000000"
-        for side, color in (("Outer", outer_color), ("Inner", inner_color)):
+        margin = resource(dictionary, "Thickness", "LFSelectedTabStrokeMargin")
+        expect(margin.text, "4,0,4,0" if hc else "4,0,4,4", f"{theme} straight segment")
+        flare_color = "#00000000" if hc else outer_color
+        for side, color in (("Outer", outer_color), ("Inner", inner_color), ("Flare", flare_color)):
             brush = resource(dictionary, "SolidColorBrush", f"LFSelectedTab{side}Brush")
             expect(brush.get("Color"), color, f"{theme} {side}")
             expect(brush.get("Opacity", "1"), "1", f"{theme} {side} opacity")

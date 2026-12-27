@@ -50,7 +50,8 @@ foreach ($item in $items) {
 }
 $version = (Get-Item -LiteralPath (Join-Path $runtime 'WindowsTerminal.exe')).VersionInfo.ProductVersion
 $softOutline = $version -match '^1\.25\.3551\.0-local-layoutfix-attn(14|15|16)$'
-$darkOutline = $version -eq '1.25.3551.0-local-layoutfix-attn17'
+$curvedEnds = $version -eq '1.25.3551.0-local-layoutfix-attn18'
+$darkOutline = $curvedEnds -or $version -eq '1.25.3551.0-local-layoutfix-attn17'
 if (-not $Run) {
     Write-Output "Verified $($items.Count) files. Use -Run to open a disposable window."
     exit 0
@@ -173,6 +174,26 @@ function Test-OutlineEdge($bitmap, [int]$x, [int]$y, [int]$dx, [int]$dy, [int]$d
     return $false
 }
 
+function Assert-OutlineTurn($bitmap, [int]$x, [int]$bottom, [int]$inward) {
+    # At 100% the native four-pixel flare is inside the UIA bounds.
+    # The straight side must give way to the fill. The same stroke must
+    # pass through both the diagonal and the outer part of the last row.
+    $side = $x + 4 * $inward
+    $fill = $bitmap.GetPixel($side + 2 * $inward, $bottom)
+    $straight = $bitmap.GetPixel($side, $bottom - 4)
+    $last = $bitmap.GetPixel($side, $bottom)
+    $bend = $bitmap.GetPixel($side - $inward, $bottom - 1)
+    $end = $bitmap.GetPixel($side - 2 * $inward, $bottom)
+    foreach ($channel in 'R','G','B') {
+        $contrast = $fill.$channel - $straight.$channel
+        if ([Math]::Abs($last.$channel - $fill.$channel) -gt 2 -or
+            ($contrast -ge 60 -and ($bend.$channel -gt $fill.$channel - 0.3 * $contrast -or
+                                    $end.$channel -gt $fill.$channel - 0.3 * $contrast))) {
+            throw "Incorrect lower curve at x=$x on $channel. Side $straight, turn $bend, end $end, last $last, fill $fill."
+        }
+    }
+}
+
 function Read-TabStrip([int]$expectedSelection = -1, [bool]$zoomed = $Maximized.IsPresent) {
     $bounds = [TabProbe]::Bounds($handle, $child.Id)
     if ($Maximized -and [TabProbe]::IsZoomed($handle) -ne $zoomed) { throw 'Unexpected window state.' }
@@ -226,6 +247,11 @@ function Read-TabStrip([int]$expectedSelection = -1, [bool]$zoomed = $Maximized.
                 $selected = $index -eq $expectedSelection
                 if ($top -ne $selected -or $left -ne $selected -or $right -ne $selected -or $bottom) {
                     throw "Tab $index selected=$selected outline top=$top left=$left right=$right bottom=$bottom"
+                }
+                if ($curvedEnds -and $Palette -and $selected) {
+                    $lastY = $y + $r.Height - 1
+                    Assert-OutlineTurn $bitmap $x $lastY 1
+                    Assert-OutlineTurn $bitmap ($x + $r.Width - 1) $lastY -1
                 }
             }
             $index++

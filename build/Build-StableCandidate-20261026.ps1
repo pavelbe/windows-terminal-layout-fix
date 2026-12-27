@@ -39,7 +39,7 @@ $VersioningBuildNumber = [int]$VersioningTagParts[2]
 $VersioningBuildRevision = [int]$VersioningTagParts[3]
 # Product/About version embedded in the new EXE/DLL; not a path or download URL.
 # The matching packager's -Destination selects a separate portable runtime folder.
-$VersioningLocalProductVersion = "$VersioningTagVersion-local-layoutfix-attn17"
+$VersioningLocalProductVersion = "$VersioningTagVersion-local-layoutfix-attn18"
 $VersioningFeedKey = 'TerminalDependencies'
 $VersioningOverlayPropsName = 'Directory.Build.props'
 $VersioningOverlayTargetsName = 'Directory.Build.targets'
@@ -117,7 +117,7 @@ $ExpectedStatus = [ordered]@{
 
 $ExpectedSourceHashes = [ordered]@{
     'res/terminal.ico' = '6a0a1ab4c869add88fd38761d945563d35d4836751e2fd38c040a7329b10cade'
-    'src/cascadia/TerminalApp/App.xaml' = '90e6ba7d8f4ac908597b175d513c102d452e190543a6966e4f0cefe4d459c20c'
+    'src/cascadia/TerminalApp/App.xaml' = '343db1bb178bb8397431007d05847d65cb56aef55a5daeac58208857fdeec164'
     'src/cascadia/TerminalApp/AppActionHandlers.cpp' = '42ef08e472608dfa918309a3212681cd1a913071e8b1335371df8282c347d53c'
     'src/cascadia/TerminalApp/Resources/en-US/Resources.resw' = '1b24c46351ee94bde7f52b86f91199ab754d6b05de04921cddfef8a9a37be247'
     'src/cascadia/TerminalApp/Resources/ru-RU/Resources.resw' = '24ba91ff1f86c600ff65453fb48bc86efb2cfbe374a2aaca8ce56e26f2cad987'
@@ -165,7 +165,7 @@ $ExpectedSourceHashes = [ordered]@{
     'src/cascadia/TerminalSettingsModel/ActionArgs.cpp' = '8389b94efdf999f1573d64b3b2ee9bc9897df9ff24e42390ca05040881651c3d'
     'src/cascadia/TerminalSettingsModel/ActionArgs.h' = '8aec6418261a1e1a89871bce56d598a9cce073dc2f5d16bf8fed2e2a0ffb082a'
     'src/cascadia/TerminalSettingsModel/ActionArgs.idl' = '2b5a2be225d375cd17414e5b592f279ce5670475a4d137ea3fb4004f0d2fe2a3'
-    'src/cascadia/WindowsTerminal/WindowEmperor.cpp' = 'dbcbde7cf4fb17135b074da2b0e169554cade574216552ab560eadd3543ba1b8'
+    'src/cascadia/WindowsTerminal/WindowEmperor.cpp' = 'ab703392a86560a37ea7f11f2b0a0bb74be7854d71906363613a667b4b5e8299'
     'src/cascadia/WindowsTerminal/WindowEmperor.h' = '9716e8fedd3903fd36cb1721eb6c2c396d7aabd84bd614edc91740a455c55f6c'
     'src/cascadia/WindowsTerminal/AppHost.cpp' = '4b348d5e703ca1f1d6691aedf491b8a6138193a39861a2af0bd1808340a1bf58'
     'src/cascadia/TerminalApp/TabHeaderControl.h' = 'e984f97c7e1c7494406d47be3d6609187dec3c223622e3eb656cf3d3bbad32e4'
