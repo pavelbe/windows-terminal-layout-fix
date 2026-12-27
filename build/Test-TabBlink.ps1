@@ -50,6 +50,7 @@ foreach ($item in $items) {
 }
 $version = (Get-Item -LiteralPath (Join-Path $runtime 'WindowsTerminal.exe')).VersionInfo.ProductVersion
 $softOutline = $version -match '^1\.25\.3551\.0-local-layoutfix-attn(14|15|16)$'
+$darkOutline = $version -eq '1.25.3551.0-local-layoutfix-attn17'
 if (-not $Run) {
     Write-Output "Verified $($items.Count) files. Use -Run to open a disposable window."
     exit 0
@@ -140,23 +141,25 @@ public static class TabProbe {
 }
 '@
 
-function Test-DoubleEdge($bitmap, [int]$x, [int]$y, [int]$dx, [int]$dy, [int]$depth) {
-    if ($softOutline) {
+function Test-OutlineEdge($bitmap, [int]$x, [int]$y, [int]$dx, [int]$dy, [int]$depth) {
+    if ($softOutline -or $darkOutline) {
         # At 100% scaling UIA includes four pixels of flare on either side.
-        # Check each stroke against the adjacent fill. WinUI shades the top
-        # pixel before the white stroke is composited over it.
+        # WinUI shades the top pixel before painting the outer stroke.
         $inset = if ($dx) { 4 } else { 0 }
         $x += $inset * $dx
-        $light = $bitmap.GetPixel($x, $y)
-        $dark = $bitmap.GetPixel($x + $dx, $y + $dy)
+        $outer = $bitmap.GetPixel($x, $y)
+        $inner = $bitmap.GetPixel($x + $dx, $y + $dy)
         $fill = $bitmap.GetPixel($x + 2 * $dx, $y + 2 * $dy)
         $shade = if ($dy -eq 1) { 12 } else { 2 }
-        $inner = @{ R = 11; G = 13; B = 18 }
+        $stroke = @{ R = 11; G = 13; B = 18 }
         foreach ($channel in 'R','G','B') {
             $base = 0.4 * $fill.$channel
-            $whiteDelta = $base + 153 - $light.$channel
-            if ($whiteDelta -lt -2 -or $whiteDelta -gt $shade -or
-                [Math]::Abs($base + 0.6 * $inner[$channel] - $dark.$channel) -gt 2) { return $false }
+            $dark = $base + 0.6 * $stroke[$channel]
+            $expectedOuter = if ($darkOutline) { $dark } else { $base + 153 }
+            $expectedInner = if ($darkOutline) { $fill.$channel } else { $dark }
+            $delta = $expectedOuter - $outer.$channel
+            if ($delta -lt -2 -or $delta -gt $shade -or
+                [Math]::Abs($expectedInner - $inner.$channel) -gt 2) { return $false }
         }
         return $true
     }
@@ -216,10 +219,10 @@ function Read-TabStrip([int]$expectedSelection = -1, [bool]$zoomed = $Maximized.
                     $gap = $topY + $bounds.y - $workTop
                     if ($gap -lt 1) { throw "No visible gap above tab $index." }
                 }
-                $top = Test-DoubleEdge $bitmap $cx $topY 0 1 $depth
-                $left = Test-DoubleEdge $bitmap $x $cy 1 0 $depth
-                $right = Test-DoubleEdge $bitmap ($x + $r.Width - 1) $cy -1 0 $depth
-                $bottom = Test-DoubleEdge $bitmap $cx ($y + $r.Height - 1) 0 -1 $depth
+                $top = Test-OutlineEdge $bitmap $cx $topY 0 1 $depth
+                $left = Test-OutlineEdge $bitmap $x $cy 1 0 $depth
+                $right = Test-OutlineEdge $bitmap ($x + $r.Width - 1) $cy -1 0 $depth
+                $bottom = Test-OutlineEdge $bitmap $cx ($y + $r.Height - 1) 0 -1 $depth
                 $selected = $index -eq $expectedSelection
                 if ($top -ne $selected -or $left -ne $selected -or $right -ne $selected -or $bottom) {
                     throw "Tab $index selected=$selected outline top=$top left=$left right=$right bottom=$bottom"
@@ -248,7 +251,7 @@ function Read-TabStrip([int]$expectedSelection = -1, [bool]$zoomed = $Maximized.
             }
             $sample = [ordered]@{ rgb = $color.ToArgb() -band 0xffffff; ink = $ink; badge = ($green -ge 8) }
             if ($Edge) {
-                # Sample the bed above the glyph, inside both outline strokes.
+                # Sample the bed above the glyph, inside the outline.
                 $bed = $bitmap.GetPixel([int]($x + $r.Height * .65), [int]($y + $r.Height * .19))
                 $sample.red = [int]$bed.R
                 $sample.green = [int]$bed.G
@@ -283,7 +286,14 @@ function Assert-TabPhase($index, $begin, $end, $phase, $mode, $accent = 0xffb300
             'steady' { $peak -eq $samples.Count }
             default { $low -lt 85 -and $high -gt 220 -and $levels.Count -ge 7 -and $peak -ge 2 }
         }
-        if ($changed -or !$ok) { throw "Expected $mode for $summary" }
+        if ($changed) {
+            $first = $rows | Where-Object {
+                $_.ms -ge $begin -and $_.ms -lt $end -and $_.strip[$index].rgb -ne $baseline[$index].rgb
+            } | Select-Object -First 1
+            throw ('{0} ms, foreground={1}, fill #{2:X6} changed to #{3:X6} for {4}' -f
+                $first.ms,$first.foreground,$baseline[$index].rgb,$first.strip[$index].rgb,$summary)
+        }
+        if (!$ok) { throw "Expected $mode for $summary" }
         return
     }
     $edges = 0
@@ -614,6 +624,23 @@ for ($i = 0; $i -le 40; $i++) {
             $expected = $colors[$index]
             if ($strip[$index].rgb -ne [Convert]::ToInt32($expected, 16)) {
                 throw ('Expected #{0} fill, got #{1:X6}' -f $expected,$strip[$index].rgb)
+            }
+            if ($darkOutline) {
+                # A 77/255 project fill over the #2E2E2E fixture row, then 20% black.
+                for ($i = 0; $i -lt $colors.Count; $i++) {
+                    if ($i -eq $index) { continue }
+                    $raw = [Convert]::ToInt32($colors[$i], 16)
+                    foreach ($shift in 16, 8, 0) {
+                        $channel = ($raw -shr $shift) -band 255
+                        $target = [Math]::Round(0.8 * (77 * $channel + 178 * 46) / 255)
+                        $actual = ($strip[$i].rgb -shr $shift) -band 255
+                        if ([Math]::Abs($actual - $target) -gt 2) {
+                            throw ('Tab {0} #{1:X6} inactive fill #{2:X6}, channel {3} expected {4}' -f
+                                $i,$raw,$strip[$i].rgb,$shift,$target)
+                        }
+                    }
+                }
+                Write-Output "PASS $Palette inactive fills with #$expected selected"
             }
             Write-Output "PASS $Palette selected outline on #$expected"
         }

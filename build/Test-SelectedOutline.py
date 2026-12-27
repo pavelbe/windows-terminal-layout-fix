@@ -38,9 +38,9 @@ def main():
     for theme in ("Dark", "Light", "HighContrast"):
         dictionary = resource(app, "ResourceDictionary", theme)
         hc = theme == "HighContrast"
-        white = "{StaticResource SystemColorWindowTextColor}" if hc else "#99FFFFFF"
-        dark = "{StaticResource SystemColorWindowColor}" if hc else "#990B0D12"
-        for side, color in (("Outer", white), ("Inner", dark)):
+        outer_color = "{StaticResource SystemColorWindowTextColor}" if hc else "#990B0D12"
+        inner_color = "{StaticResource SystemColorWindowColor}" if hc else "#00000000"
+        for side, color in (("Outer", outer_color), ("Inner", inner_color)):
             brush = resource(dictionary, "SolidColorBrush", f"LFSelectedTab{side}Brush")
             expect(brush.get("Color"), color, f"{theme} {side}")
             expect(brush.get("Opacity", "1"), "1", f"{theme} {side} opacity")

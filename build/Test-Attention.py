@@ -24,6 +24,7 @@ def main():
     args = parser.parse_args()
     app = args.source / 'src/cascadia/TerminalApp'
     tab = (app / 'Tab.cpp').read_text(encoding='utf-8-sig')
+    color = (args.source / 'src/inc/til/color.h').read_text(encoding='utf-8-sig')
     header = (app / 'Tab.h').read_text(encoding='utf-8-sig')
     actions = (app / 'AppActionHandlers.cpp').read_text(encoding='utf-8-sig')
     selector = section(actions[actions.index('void TerminalPage::_HandleNewTab('):],
@@ -49,7 +50,10 @@ def main():
 #include <unordered_map>
 #include <vector>
 
-namespace til { struct color { uint8_t r, g, b; }; }
+namespace til { struct color {
+    uint8_t r, g, b, a = 255;
+''' + section(color, 'constexpr color layer_over(', '#ifdef D3DCOLORVALUE_DEFINED') + r'''
+}; }
 ''' + section(tab, 'static til::color _ringColor', 'namespace winrt::TerminalApp') + r'''
 namespace winrt { using hstring = std::wstring; }
 #define _wcsicmp wcscasecmp
@@ -154,6 +158,22 @@ int main() {
         std::cout << (pass ? "PASS " : "FAIL ") << label << "\n";
         ok &= pass;
     };
+    // Compare the composite, including the row behind translucent tabs.
+    bool dimmed = true;
+    for (int alpha = 0; alpha <= 255; ++alpha) {
+        for (int channel = 0; channel <= 255; ++channel) {
+            const auto c = static_cast<uint8_t>(channel);
+            const auto next = _dimInactiveTab({c, c, c, static_cast<uint8_t>(alpha)});
+            for (int row : {0, 46, 255}) {
+                const double target = 0.8 * (channel * alpha + row * (255 - alpha));
+                const int actual = next.r * next.a + row * (255 - next.a);
+                dimmed &= std::abs(actual - target) <= 255 && next.r == next.g && next.g == next.b;
+            }
+        }
+    }
+    const auto teal = _dimInactiveTab({13, 148, 136, 77});
+    check(dimmed && teal.r == 7 && teal.g == 81 && teal.b == 74 && teal.a == 113,
+          "inactive fills are 20% darker over dark, neutral and light rows");
     check(checkExplorer({guid}) == L"", "Alt+0 GUID opens the Terminal directory");
     check(checkExplorer({L"Explorer: Terminal folder"}) == L"", "explicit name");
     check(checkExplorer({L"", L"", 0}) == L"shell:MyComputerFolder", "profile index zero");

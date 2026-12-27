@@ -1,0 +1,105 @@
+diff --git a/src/cascadia/TerminalApp/App.xaml b/src/cascadia/TerminalApp/App.xaml
+--- a/src/cascadia/TerminalApp/App.xaml
++++ b/src/cascadia/TerminalApp/App.xaml
+@@ -208,8 +208,8 @@
+                             <!--  Define resources for Dark mode here  -->
+                             <Thickness x:Key="LFSelectedTabOuterThickness">1,1,1,0</Thickness>
+                             <CornerRadius x:Key="LFSelectedTabInnerRadius">7,7,0,0</CornerRadius>
+-                            <SolidColorBrush x:Key="LFSelectedTabOuterBrush" Color="#99FFFFFF" />
+-                            <SolidColorBrush x:Key="LFSelectedTabInnerBrush" Color="#990B0D12" />
++                            <SolidColorBrush x:Key="LFSelectedTabOuterBrush" Color="#990B0D12" />
++                            <SolidColorBrush x:Key="LFSelectedTabInnerBrush" Color="#00000000" />
+ 
+                             <!--
+                                 Originally, we were using the raw value of
+@@ -244,8 +244,8 @@
+                             <!--  Define resources for Light mode here  -->
+                             <Thickness x:Key="LFSelectedTabOuterThickness">1,1,1,0</Thickness>
+                             <CornerRadius x:Key="LFSelectedTabInnerRadius">7,7,0,0</CornerRadius>
+-                            <SolidColorBrush x:Key="LFSelectedTabOuterBrush" Color="#99FFFFFF" />
+-                            <SolidColorBrush x:Key="LFSelectedTabInnerBrush" Color="#990B0D12" />
++                            <SolidColorBrush x:Key="LFSelectedTabOuterBrush" Color="#990B0D12" />
++                            <SolidColorBrush x:Key="LFSelectedTabInnerBrush" Color="#00000000" />
+ 
+                             <!--
+                                 GH #12398 has more history on this value, as well as GH #12400
+diff --git a/src/cascadia/TerminalApp/Tab.cpp b/src/cascadia/TerminalApp/Tab.cpp
+--- a/src/cascadia/TerminalApp/Tab.cpp
++++ b/src/cascadia/TerminalApp/Tab.cpp
+@@ -46,6 +46,13 @@
+     }
+     // Choose the higher contrast of black (bg / 0.05) and white (1.05 / bg).
+     return bg * bg >= 1.05 * 0.05 ? til::color{ 0, 0, 0 } : til::color{ 0xFF, 0xFF, 0xFF };
++}
++
++// Fold 20% black into the inactive fill. This dims the visible composite
++// even when the tab row shows through, without covering the text or badges.
++static til::color _dimInactiveTab(const til::color color) noexcept
++{
++    return til::color{ 0, 0, 0, 51 }.layer_over(color);
+ }
+ 
+ // The agent watcher leaves the ring paused and cycles 25/50/75/100.
+@@ -3119,6 +3126,17 @@
+         }
+     }
+ 
++    static til::color _inactiveTabFill(const til::color color) noexcept
++    {
++        HIGHCONTRASTW hc{};
++        hc.cbSize = sizeof(hc);
++        if (!SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) || WI_IsFlagSet(hc.dwFlags, HCF_HIGHCONTRASTON))
++        {
++            return color;
++        }
++        return _dimInactiveTab(color);
++    }
++
+     // Method Description:
+     // - Applies the given color to the background of this tab's TabViewItem.
+     // - Sets the tab foreground color depending on the luminance of
+@@ -3210,8 +3228,8 @@
+             }
+         }
+ 
+-        // currently if a tab has a custom color, a deselected state is
+-        // signified by using the same color with a bit of transparency
++        // Use the same fill below for the brush and foreground contrast.
++        deselectedTabColor = _inactiveTabFill(deselectedTabColor);
+         deselectedTabBrush.Color(deselectedTabColor.with_alpha(255));
+         deselectedTabBrush.Opacity(deselectedTabColor.a / 255.f);
+ 
+@@ -3372,7 +3390,7 @@
+         // GH#11382 DON'T set the background to null. If you do that, then the
+         // tab won't be hit testable at all. Transparent, however, is a totally
+         // valid hit test target. That makes sense.
+-        TabViewItem().Background(WUX::Media::SolidColorBrush{ Windows::UI::Colors::Transparent() });
++        TabViewItem().Background(WUX::Media::SolidColorBrush{ _inactiveTabFill(til::color{ 0, 0, 0, 0 }) });
+ 
+         _selectedBackground.reset();
+         _deselectedBackground.reset();
+diff --git a/src/cascadia/WindowsTerminal/WindowEmperor.cpp b/src/cascadia/WindowsTerminal/WindowEmperor.cpp
+--- a/src/cascadia/WindowsTerminal/WindowEmperor.cpp
++++ b/src/cascadia/WindowsTerminal/WindowEmperor.cpp
+@@ -1029,7 +1029,7 @@
+     }
+     // END Waiting order
+ 
+-    static constexpr wchar_t marker[] = L"Terminal.LF.Waiting.16";
++    static constexpr wchar_t marker[] = L"Terminal.LF.Waiting.17";
+     static constexpr UINT_PTR probeTimer = 0x4c46;
+     static constexpr UINT_PTR retryTimer = 0x4c47;
+ 
+@@ -1066,9 +1066,9 @@
+     const auto& binding = til::at(_bindings, index);
+     const auto exe = wil::QueryFullProcessImageNameW<std::wstring>();
+     constexpr std::wstring_view suffixes[]{
+-        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn16\terminal-1.25.3551.0\WindowsTerminal.exe)",
+-        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn16-dual\Left\WindowsTerminal.exe)",
+-        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn16-dual\Right\WindowsTerminal.exe)"
++        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn17\terminal-1.25.3551.0\WindowsTerminal.exe)",
++        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn17-dual\Left\WindowsTerminal.exe)",
++        LR"(\WT-Layout-Fix-1.25.3551.0-lf-attn17-dual\Right\WindowsTerminal.exe)"
+     };
+     for (size_t i = 0; i < std::size(suffixes); ++i)
+     {

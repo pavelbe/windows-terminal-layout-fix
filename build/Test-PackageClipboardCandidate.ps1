@@ -66,7 +66,7 @@ Set-Content -LiteralPath $OutputPath -Value 'synthetic merged resources'
     # Verify the shared gate is called by every pinned recipe, including plan mode.
     $recipes = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'Package-*.ps1' -File |
         Where-Object Name -NE 'Package-ClipboardCandidate.ps1')
-    if ($recipes.Count -lt 19 -or 'Package-AttnCandidate8-20261226.ps1' -notin $recipes.Name -or
+    if ($recipes.Count -lt 20 -or 'Package-AttnCandidate8-20261226.ps1' -notin $recipes.Name -or
         'Package-AttnCandidate9-20261226.ps1' -notin $recipes.Name -or
         'Package-AttnCandidate10-20261226.ps1' -notin $recipes.Name -or
         'Package-AttnCandidate11-20261226.ps1' -notin $recipes.Name -or
@@ -74,8 +74,9 @@ Set-Content -LiteralPath $OutputPath -Value 'synthetic merged resources'
         'Package-AttnCandidate13-20261226.ps1' -notin $recipes.Name -or
         'Package-AttnCandidate14-20261227.ps1' -notin $recipes.Name -or
         'Package-AttnCandidate15-20261227.ps1' -notin $recipes.Name -or
-        'Package-AttnCandidate16-20261227.ps1' -notin $recipes.Name) {
-        throw 'Copy all pinned recipes including attn8 through attn16 into the offline test directory.'
+        'Package-AttnCandidate16-20261227.ps1' -notin $recipes.Name -or
+        'Package-AttnCandidate17-20261227.ps1' -notin $recipes.Name) {
+        throw 'Copy all pinned recipes including attn8 through attn17 into the offline test directory.'
     }
     foreach ($recipe in $recipes) {
         $tokens = $null
