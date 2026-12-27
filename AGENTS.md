@@ -20,8 +20,8 @@ HCA owns `wt` and AI commands; read the
   daily candidate is `lf-menu3` with the three menu patches. Read README.md for
   the runtime and patch order. Source identity and original hashes in
   build/original-build-receipt.json are historical; do not overwrite them.
-- The build recipe pins `lf-attn14` on `v1.25.3551.0` with numbered patches
-  01–29 and the square icon. Read docs/attn-soft-20261227.md for evidence
+- The build recipe pins `lf-attn15` on `v1.25.3551.0` with numbered patches
+  01–30 and the square icon. Read docs/attn-projects-20261227.md for evidence
   and pending manual acceptance. Keep earlier candidate records historical.
   Run build/Test-PatchChain.py against the pinned tag before rebuilding.
   For attention changes check both ordinary and `--tabColor` tabs, including
@@ -34,7 +34,11 @@ HCA owns `wt` and AI commands; read the
   the prepared native files. Run build/Test-SelectedOutline.py and
   build/Test-WaitingGroup.py too, then
   build/Test-WaitingWindows.ps1 against a pinned disposable trio. Keep
-  production paths and the group marker in sync when porting patches 28–29.
+  production paths and the group marker in sync when porting patches 28–30.
+  Run build/Test-ProjectTabs.py against the prepared source and
+  build/Test-TabBlink.ps1 -Run -ProjectTitles on the pinned candidate.
+  Keep docs/Terminal-LF-project-tabs.html synthetic. Check the header,
+  tooltip and manual rename separately.
   Keep the offline signal comparison in
   docs/Terminal-LF-attn12-signals.html (Б, amber edge).
 - Inside Terminal HCA follows the current portable runtime; outside, channel

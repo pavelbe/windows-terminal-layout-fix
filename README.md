@@ -67,7 +67,10 @@ Ctrl+Shift+J scrolls to the bottom even if only the current pane is waiting.
 main, left and right portable instances.
 [lf-attn14](docs/attn-soft-20261227.md) keeps the shared shortcut and
 softens the selection outline. Two thin strokes pick up the tab color.
-Use the [Attn14 shortcuts](docs/attn-soft-20261227.md#shortcuts).
+[lf-attn15](docs/attn-projects-20261227.md) keeps the project name on
+each tab while the task changes. Hover for the original application title.
+A manual rename takes precedence. [Try the offline comparison](docs/Terminal-LF-project-tabs.html)
+or use the [Attn15 shortcuts](docs/attn-projects-20261227.md#shortcuts).
 Each generation searches only its own three paths. Elevated windows and
 unrelated copies are excluded. If an earlier build owns the key, use
 **Ctrl+Shift+J** within the new window until the old holder exits.
@@ -609,7 +612,7 @@ Save work and finish agents first. Panes/output restore; live programs do not.
 - Published `layout-fix.2` base: [v1.25.1912.0](https://github.com/microsoft/terminal/tree/v1.25.1912.0),
   `1cea42d433253d95c4487a3037db48197b5e72f4`.
 - Published `layout-fix.3` base: `v1.25.2733.0`, `dc8ae365847d41f62d1ebca93815bb00959bc12f`.
-- Current `lf-attn14` recipe uses `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
+- Current `lf-attn15` recipe uses `v1.25.3551.0`, `b0ed9a1e1dbf715edf6f9188882cea3901037a51`.
 - Original local patch commit: `a34eea7b524f7516c68014a14bb94e215520e0fc`.
 - [Full patch](patches/layout-fix.patch) changes three files: `TerminalPage.cpp`,
   `TerminalPage.h`, `TermControl.cpp`.
@@ -633,8 +636,8 @@ For the original paste builds take patches 9 and 10 from `aac43eb`. The two
 files now in the tree gained named Explorer targets on November 6.
 For attention builds use the newer base and numbered patches up to 19
 for `lf-attn5`, 20 for `lf-attn6`, 22 for `lf-attn8`, 23 for `lf-attn9`,
-24 for `lf-attn10`, 25 for `lf-attn11`, 27 for `lf-attn12`, 28 for `lf-attn13`
-and 29 for `lf-attn14`.
+24 for `lf-attn10`, 25 for `lf-attn11`, 27 for `lf-attn12`, 28 for `lf-attn13`,
+29 for `lf-attn14` and 30 for `lf-attn15`.
 Include the reviewed square icon for branded
 builds. See [UPDATING.md](UPDATING.md) for the exact order and checks.
 

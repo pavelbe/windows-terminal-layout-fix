@@ -1,8 +1,9 @@
 # Updating Windows Terminal and porting our patches
 
-**2026-12-27.** The current recipe targets [lf-attn14](docs/attn-soft-20261227.md)
+**2026-12-27.** The current recipe targets [lf-attn15](docs/attn-projects-20261227.md)
 on `v1.25.3551.0`. Use the numbered patches in `patches/v1.25.3551.0`
 in order, followed by the square icon. Earlier results for
+[lf-attn14](docs/attn-soft-20261227.md),
 [lf-attn13](docs/attn-group-20261226.md),
 [lf-attn12](docs/attn-edge-20261226.md),
 [lf-attn11](docs/attn-active-20261226.md),
@@ -91,8 +92,9 @@ Published `layout-fix.3` base: Stable `v1.25.2733.0`, commit
 It is a C++ source diff; **it cannot be applied to an EXE or MSIX**. Port and
 re-check it against the selected tag; a clean apply does not prove semantics.
 
-The current `lf-attn14` base is `v1.25.3551.0`, commit
-`b0ed9a1e1dbf715edf6f9188882cea3901037a51`. Use patches 01–29 on this tag.
+The current `lf-attn15` base is `v1.25.3551.0`, commit
+`b0ed9a1e1dbf715edf6f9188882cea3901037a51`. Use patches 01–30 on this tag.
+For `lf-attn14` stop at 29 and use the build recipe at `7286a06`.
 For `lf-attn13` stop at 28 and use the build recipe at `9e71003`.
 For `lf-attn12` stop at 27 and use the build recipe at `7236a69`.
 For `lf-attn11` stop at 25 and use the build recipe at `da9038e`.
@@ -152,7 +154,7 @@ Repeat the check, review and application for each remaining patch in numeric
 order. Copy `assets/terminal-lf-square.ico` to `res/terminal.ico` in the prepared
 checkout. Validate the entire series against a temporary Git index and the
 recipe's source hashes. The first test uses the tagged commit irrespective of
-working files. The next three compile selected logic from the prepared files
+working files. The next four compile selected logic from the prepared files
 with synthetic inputs using a C++20 compiler. The final test checks the XAML
 template in all three themes. The Windows build plan verifies the actual checkout.
 
@@ -161,6 +163,7 @@ python3 -I build/Test-PatchChain.py "$wt_source"
 python3 -I build/Test-Attention.py "$wt_source"
 python3 -I build/Test-WaitingNavigation.py "$wt_source"
 python3 -I build/Test-WaitingGroup.py "$wt_source"
+python3 -I build/Test-ProjectTabs.py "$wt_source"
 python3 -I build/Test-SelectedOutline.py "$wt_source"
 ```
 
@@ -308,6 +311,10 @@ Patch 29 changes the outline in Light and Dark. Compare with Б₂ at 60% in
 the [offline demo](docs/Terminal-LF-active-tab.html). Keep the original
 system brushes and thicker outer stroke for HighContrast. The same patch
 advances the three path suffixes and window property to generation 14.
+Patch 30 uses the reported directory of the active pane as the tab label.
+Keep the application title for window clients and hover. Verify directory-only
+changes, duplicate tabs, manual names, locked titles and both sides of a
+split. Check the header at narrow widths. Advance the waiting group to 15.
 Keep the verified EXE version and both Windows probes in sync on each port.
 
 ### Earlier candidates on 1.25.2733.0
@@ -391,8 +398,8 @@ earlier `build/Package-Rmb3Candidate-20261101.ps1` is the pre-menu fallback, and
 pre-right-button fallback. Rebind pins from the exact build before packaging a
 different run.
 
-For the [current candidate](docs/attn-soft-20261227.md), use
-[Package-AttnCandidate14-20261227.ps1](build/Package-AttnCandidate14-20261227.ps1). Keep
+For the [current candidate](docs/attn-projects-20261227.md), use
+[Package-AttnCandidate15-20261227.ps1](build/Package-AttnCandidate15-20261227.ps1). Keep
 `PackagePreflight.ps1` and `Test-EmbeddedIcon.ps1` beside the pinned package
 script. Supply the reviewed square ICO through `-ExpectedIcon` if the original
 directory structure is unavailable. Select exact MSIX and XAML AppX inputs from the
@@ -402,7 +409,8 @@ upstream distribution helper with `-TerminalLayout`, verifies icon group 101
 and records the inventory. Only then add the reviewed settings separately.
 Exercise an isolated copy using [Test-TabBlink.ps1](build/Test-TabBlink.ps1)
 with `-Outline -Edge` in all four modes. Run the separate `-Outline -Palette`
-checks in both themes. Follow the [Windows smoke procedure](docs/attn-soft-20261227.md#windows-smoke)
+checks in both themes and run `-ProjectTitles` on its own.
+Follow the [Windows smoke procedure](docs/attn-projects-20261227.md#windows-smoke)
 for these and [Test-WaitingWindows.ps1](build/Test-WaitingWindows.ps1).
 Use a new package receipt hash for every candidate.
 See [shortcut guidance](assets/README.md).
